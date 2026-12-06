@@ -1,6 +1,6 @@
 # Změny
 
-## Nevydáno
+## 0.2.0
 
 ### Přidáno
 - Ukázkové **schéma vodoměrů** na dashboard: obrázek a karta v `docs/dashboard`.
