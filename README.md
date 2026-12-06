@@ -279,6 +279,8 @@ malý rozdíl.
 
 ### Schéma vodoměrů na dashboard
 
+![Schéma vodoměrů – náhled s vymyšlenými čísly](docs/dashboard/nahled.svg)
+
 Ukázka pro dům s hlavním vodoměrem, dvěma společnými a čtyřmi byty: [`docs/dashboard/schema.svg`](docs/dashboard/schema.svg)
 (obrázek) a [`docs/dashboard/karta.yaml`](docs/dashboard/karta.yaml) (karta *Picture elements*).
 Obrázek zkopíruj do `/config/www/voda/schema.svg`, kartu vlož přes *Upravit dashboard → Přidat

@@ -1,5 +1,10 @@
 # Změny
 
+## Nevydáno
+
+### Přidáno
+- Náhled schématu vodoměrů s vymyšlenými čísly v README.
+
 ## 0.2.0
 
 ### Přidáno
