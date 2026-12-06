@@ -523,7 +523,7 @@ async def test_history_is_imported_into_external_statistics(hass: HomeAssistant)
     assert all(b["sum"] >= a["sum"] for a, b in zip(rows, rows[1:]))  # součet neklesá
 
     status = _history_status(hass, entry)
-    assert status.state.startswith("hotovo (")
+    assert status.state == "hotovo"
     assert status.attributes["zaznamu"] == 216
     assert status.attributes["od"] and status.attributes["do"]
     assert status.attributes["statistika"] == STAT_ID
@@ -829,7 +829,7 @@ async def test_history_status_shows_progress_while_downloading(hass: HomeAssista
         await hass.async_block_till_done()
 
     after = _history_status(hass, entry)
-    assert after.state.startswith("hotovo (")
+    assert after.state == "hotovo"
     assert "postup" not in after.attributes  # po dokončení se ukazuje výsledek, ne postup
 
 
@@ -838,7 +838,7 @@ async def test_history_status_survives_restart_as_done(hass: HomeAssistant):
     entry.add_to_hass(hass)
     await _setup(hass, entry, _history())
     done = _history_status(hass, entry)
-    assert done.state.startswith("hotovo (")
+    assert done.state == "hotovo"
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await _setup(hass, entry, _history())  # restart; historie se znovu nestahuje
@@ -1013,19 +1013,22 @@ def test_sensor_names_sort_alphabetically_into_a_logical_order():
         "meter_index", "last_reading", "compare_summary", "month_vs_last_year",
         "last_complete_day", "consumption_week", "consumption_month",
     ]
-    names = [sensors[k]["name"] for k in main]
+    names = [
+        sensors[k]["name"].format(months="3 měsíce") for k in main
+    ]
     assert names == sorted(names, key=str.casefold), names
     assert not any(name[0].isdigit() for name in names)             # žádné číslování názvů
-    # Diagnostika: části dne (řadí je čas na začátku názvu), pak datum, aktualizace, historie.
+    # Diagnostika: datum posledního dne, pod ním jeho části, pak kontrola portálu a historie.
     diag = [
-        "day_part_00", "day_part_06", "day_part_12", "day_part_18",
-        "last_complete_day_date", "last_update", "history_status",
-        "change_vs_last_year", "change_vs_last_year_m3", "compare_period",
+        "last_complete_day_date", "day_part_00", "day_part_06", "day_part_12", "day_part_18",
+        "last_update", "history_status",
     ]
     diag_names = [sensors[k]["name"] for k in diag]
     assert diag_names == sorted(diag_names, key=str.casefold), diag_names
     assert "consumption_today" not in sensors and "consumption_yesterday" not in sensors
     assert "parts_day_date" not in sensors
+    for retired in ("change_vs_last_year", "change_vs_last_year_m3", "compare_period"):
+        assert retired not in sensors
 
 
 async def test_date_sensors_show_which_day_the_numbers_belong_to(hass: HomeAssistant):
@@ -1088,7 +1091,14 @@ def _monthly_back_from_today(this_year: float, last_year: float) -> list[api.Day
     return months
 
 
-async def test_change_vs_last_year_sensor(hass: HomeAssistant):
+async def _compare_state(hass, entry):
+    registry = er.async_get(hass)
+    return hass.states.get(
+        registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_compare_summary")
+    )
+
+
+async def test_comparison_numbers_are_attributes_of_the_summary(hass: HomeAssistant):
     data = _data()
     data.monthly_m3 = _monthly_back_from_today(this_year=15.0, last_year=10.0)
     entry = _entry()
@@ -1096,63 +1106,25 @@ async def test_change_vs_last_year_sensor(hass: HomeAssistant):
     with patch(f"{CLIENT}.async_fetch_all", return_value=data):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    entity_id = er.async_get(hass).async_get_entity_id(
-        "sensor", DOMAIN, f"{entry.entry_id}_change_vs_last_year"
-    )
-    state = hass.states.get(entity_id)
-    assert float(state.state) == 50.0
-    assert state.attributes["unit_of_measurement"] == "%"
-    assert state.attributes["state_class"] == "measurement"
+    state = await _compare_state(hass, entry)
+    assert state.state == "o 50 % víc (+15,0 m³)"
+    assert state.attributes["zmena_procent"] == 50.0
+    assert state.attributes["zmena_litry"] == 15000
     assert state.attributes["spotreba_m3"] == 45.0
     assert state.attributes["loni_m3"] == 30.0
-    assert state.attributes["rozdil_m3"] == 15.0
-    assert "/" in state.attributes["obdobi"]
+    assert " vs " in state.attributes["obdobi"]
 
 
-async def test_change_vs_last_year_unknown_with_short_history(hass: HomeAssistant):
+async def test_comparison_unknown_with_short_history(hass: HomeAssistant):
     data = _data()     # jen aktuální měsíc, žádný loňský rok
     entry = _entry()
     entry.add_to_hass(hass)
     with patch(f"{CLIENT}.async_fetch_all", return_value=data):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    entity_id = er.async_get(hass).async_get_entity_id(
-        "sensor", DOMAIN, f"{entry.entry_id}_change_vs_last_year"
-    )
-    state = hass.states.get(entity_id)
+    state = await _compare_state(hass, entry)
     assert state.state == "unknown"
-    assert "obdobi" not in state.attributes
-
-
-async def _change_states(hass, entry):
-    registry = er.async_get(hass)
-    return {
-        key: hass.states.get(
-            registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
-        )
-        for key in ("change_vs_last_year", "change_vs_last_year_m3")
-    }
-
-
-async def test_change_in_percent_and_in_cubic_meters_are_two_consistent_sensors(hass: HomeAssistant):
-    data = _data()
-    data.monthly_m3 = _monthly_back_from_today(this_year=15.0, last_year=10.0)
-    entry = _entry()
-    entry.add_to_hass(hass)
-    with patch(f"{CLIENT}.async_fetch_all", return_value=data):
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    states = await _change_states(hass, entry)
-    pct, m3 = states["change_vs_last_year"], states["change_vs_last_year_m3"]
-
-    assert float(pct.state) == 50.0 and pct.attributes["unit_of_measurement"] == "%"
-    assert float(m3.state) == 15.0 and m3.attributes["unit_of_measurement"] == "m³"
-    assert m3.attributes["device_class"] == "water"
-    # Oba senzory se navzájem doplňují a mluví o stejném období.
-    assert pct.attributes["rozdil_m3"] == 15.0
-    assert m3.attributes["zmena_procent"] == 50.0
-    assert pct.attributes["obdobi"] == m3.attributes["obdobi"]
-    assert m3.attributes["spotreba_m3"] == 45.0 and m3.attributes["loni_m3"] == 30.0
+    assert "obdobi" not in state.attributes and "zmena_procent" not in state.attributes
 
 
 async def test_change_is_negative_when_consumption_dropped(hass: HomeAssistant):
@@ -1163,19 +1135,9 @@ async def test_change_is_negative_when_consumption_dropped(hass: HomeAssistant):
     with patch(f"{CLIENT}.async_fetch_all", return_value=data):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    states = await _change_states(hass, entry)
-    assert float(states["change_vs_last_year"].state) == -20.0
-    assert float(states["change_vs_last_year_m3"].state) == -6.0
-
-
-async def test_both_change_sensors_unknown_with_short_history(hass: HomeAssistant):
-    entry = _entry()
-    entry.add_to_hass(hass)
-    with patch(f"{CLIENT}.async_fetch_all", return_value=_data()):
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    states = await _change_states(hass, entry)
-    assert {s.state for s in states.values()} == {"unknown"}
+    state = await _compare_state(hass, entry)
+    assert state.attributes["zmena_procent"] == -20.0
+    assert state.attributes["zmena_litry"] == -6000
 
 
 # ---------------------------------------------------------------------------
@@ -1220,33 +1182,40 @@ async def test_options_offer_1_3_6_months_default_3_and_keep_other_options(hass:
 async def test_sensors_follow_the_configured_number_of_months(hass: HomeAssistant):
     monthly = _monthly_back_from_today(this_year=15.0, last_year=10.0)
     entry, _ = await _setup_with_monthly(hass, monthly, options={CONF_COMPARE_MONTHS: 6})
-    states = await _change_states(hass, entry)
-    pct, m3 = states["change_vs_last_year"], states["change_vs_last_year_m3"]
-    assert float(pct.state) == 50.0
-    assert float(m3.state) == 30.0                        # 6 měsíců × 5 m³ rozdíl
-    assert m3.attributes["spotreba_m3"] == 90.0 and m3.attributes["loni_m3"] == 60.0
-
-    # Rozsah období v atributu odpovídá šesti měsícům.
-    first, last = (part.strip() for part in pct.attributes["obdobi"].split("–"))
-    (m1, y1), (m2, y2) = (map(int, first.split("/"))), (map(int, last.split("/")))
-    assert (y2 * 12 + m2) - (y1 * 12 + m1) == 5
+    state = await _compare_state(hass, entry)
+    assert state.attributes["zmena_procent"] == 50.0
+    assert state.attributes["zmena_litry"] == 30000              # 6 měsíců × 5 m³ rozdíl
+    assert state.attributes["spotreba_m3"] == 90.0 and state.attributes["loni_m3"] == 60.0
+    assert state.attributes["obdobi"] == _expected_period(6)
 
 
 async def test_one_month_comparison(hass: HomeAssistant):
     entry, _ = await _setup_with_monthly(
         hass, _monthly_back_from_today(this_year=15.0, last_year=10.0), options={CONF_COMPARE_MONTHS: 1}
     )
-    states = await _change_states(hass, entry)
-    assert float(states["change_vs_last_year_m3"].state) == 5.0
-    assert float(states["change_vs_last_year"].state) == 50.0
-    assert states["change_vs_last_year"].attributes["obdobi"].count("/") == 2   # jediný měsíc
+    state = await _compare_state(hass, entry)
+    assert state.attributes["zmena_litry"] == 5000
+    assert state.attributes["zmena_procent"] == 50.0
+    assert state.attributes["obdobi"] == _expected_period(1)
+
+
+@pytest.mark.parametrize(
+    ("months", "name"), [(1, "Proti loňsku – 1 měsíc"), (3, "Proti loňsku – 3 měsíce"),
+                         (6, "Proti loňsku – 6 měsíců")],
+)
+async def test_comparison_name_shows_the_number_of_months(hass: HomeAssistant, months, name):
+    hass.config.language = "cs"
+    entry, _ = await _setup_with_monthly(
+        hass, _monthly_back_from_today(15.0, 10.0), options={CONF_COMPARE_MONTHS: months}
+    )
+    state = await _compare_state(hass, entry)
+    assert state.attributes["friendly_name"].endswith(name), state.attributes["friendly_name"]
 
 
 async def test_six_months_unknown_when_history_too_short(hass: HomeAssistant):
     short = _monthly_back_from_today(this_year=15.0, last_year=10.0)[-15:]   # jen 15 měsíců
     entry, _ = await _setup_with_monthly(hass, short, options={CONF_COMPARE_MONTHS: 6})
-    states = await _change_states(hass, entry)
-    assert {s.state for s in states.values()} == {"unknown"}
+    assert (await _compare_state(hass, entry)).state == "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -1272,6 +1241,7 @@ async def test_meter_sensor_shows_odometer_reading_not_end_of_previous_day(hass:
     assert float(state.state) == pytest.approx(912.027)
     assert state.attributes["stav_k_datu"] == "2026-09-30"
     assert state.attributes["stav_k_casu"] == "2026-09-30T05:42:00"
+    assert state.attributes["cas_stavu"] == "30. 9. 5:42"
     assert "state_class" not in state.attributes
 
 
@@ -1290,7 +1260,7 @@ def _entry_default_units() -> MockConfigEntry:
 async def _unit_states(hass, entry):
     registry = er.async_get(hass)
     keys = ("meter_index", "last_complete_day", "consumption_week", "consumption_month",
-            "change_vs_last_year_m3", "day_part_00")
+            "day_part_00")
     return {
         key: hass.states.get(registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}"))
         for key in keys
@@ -1313,7 +1283,6 @@ async def test_litres_are_the_default_for_all_water_sensors(hass: HomeAssistant)
     states = await _unit_states(hass, entry)
     assert {s.attributes["unit_of_measurement"] for s in states.values()} == {"L"}
     assert float(states["meter_index"].state) == pytest.approx(911695.0)   # 911,695 m³
-    assert float(states["change_vs_last_year_m3"].state) == pytest.approx(15000.0)
     assert float(states["last_complete_day"].state) == 658.0               # nativně litry
     assert entry.data["units_applied"].startswith("l:")      # značka s verzí nastavení
 
@@ -1427,7 +1396,7 @@ async def test_litres_have_no_decimals_and_cubic_metres_keep_theirs(hass: HomeAs
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         for key in ("meter_index", "consumption_week", "consumption_month",
-                    "change_vs_last_year_m3", "last_complete_day", "day_part_00"):
+                    "last_complete_day", "day_part_00"):
             options = _sensor_options(hass, entry, key)
             assert options["unit_of_measurement"] == "L" and options["display_precision"] == 0, key
 
@@ -1438,7 +1407,6 @@ async def test_litres_have_no_decimals_and_cubic_metres_keep_theirs(hass: HomeAs
         await hass.async_block_till_done()
     assert _sensor_options(hass, entry, "meter_index")["display_precision"] == 3
     assert _sensor_options(hass, entry, "consumption_week")["display_precision"] == 3
-    assert _sensor_options(hass, entry, "change_vs_last_year_m3")["display_precision"] == 2
     assert _sensor_options(hass, entry, "meter_index")["unit_of_measurement"] == "m³"
 
 
@@ -1507,72 +1475,32 @@ def _expected_period(months: int) -> str:
     return f"{span(y1 - 1, m1, y2 - 1, m2)} vs {span(y1, m1, y2, m2)}"
 
 
-async def _period_state(hass, entry):
-    registry = er.async_get(hass)
-    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_compare_period")
-    return registry.async_get(entity_id), hass.states.get(entity_id)
-
-
-async def test_comparison_period_sensor_shows_which_months_are_compared(hass: HomeAssistant):
+async def test_comparison_period_attribute_shows_which_months_are_compared(hass: HomeAssistant):
     entry, _ = await _setup_with_monthly(hass, _monthly_back_from_today(15.0, 10.0))
-    record, state = await _period_state(hass, entry)
-    assert record.entity_category is EntityCategory.DIAGNOSTIC   # čísla pro grafy jsou v Diagnostice
-    assert state.state == _expected_period(3)
-    assert " vs " in state.state
+    state = await _compare_state(hass, entry)
+    assert state.attributes["obdobi"] == _expected_period(3)
 
 
-async def test_comparison_period_follows_the_configured_number_of_months(hass: HomeAssistant):
-    for months in (1, 6):
-        entry, _ = await _setup_with_monthly(
-            hass, _monthly_back_from_today(15.0, 10.0), options={CONF_COMPARE_MONTHS: months}
-        )
-        _, state = await _period_state(hass, entry)
-        assert state.state == _expected_period(months)
-        await hass.config_entries.async_remove(entry.entry_id)
-        await hass.async_block_till_done()
-
-
-async def test_comparison_period_unknown_without_last_years_data(hass: HomeAssistant):
-    entry = _entry()
-    entry.add_to_hass(hass)
-    with patch(f"{CLIENT}.async_fetch_all", return_value=_data()):
-        await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    _, state = await _period_state(hass, entry)
-    assert state.state == "unknown"
-
-
-async def test_number_comparison_sensors_move_to_diagnostics_for_existing_entities(hass: HomeAssistant):
-    """Instalace, která měla číselná srovnání mezi Senzory, je po aktualizaci má v Diagnostice."""
+async def test_retired_comparison_sensors_are_removed_from_existing_installations(
+    hass: HomeAssistant,
+):
+    """Tři senzory "Změna oproti loňsku …" opakovaly "Proti loňsku"; po aktualizaci zmizí."""
     entry = _entry()
     entry.add_to_hass(hass)
     registry = er.async_get(hass)
-    for key in ("compare_period", "change_vs_last_year", "change_vs_last_year_m3"):
+    retired = ("compare_period", "change_vs_last_year", "change_vs_last_year_m3")
+    for key in retired:
         registry.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_{key}", config_entry=entry)
     data = _data()
     data.monthly_m3 = _monthly_back_from_today(15.0, 10.0)
     with patch(f"{CLIENT}.async_fetch_all", return_value=data):
         await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    for key in ("compare_period", "change_vs_last_year", "change_vs_last_year_m3"):
-        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
-        assert registry.async_get(entity_id).entity_category is EntityCategory.DIAGNOSTIC, key
+    for key in retired:
+        assert registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}") is None, key
     for key in ("compare_summary", "month_vs_last_year"):
         entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_{key}")
         assert registry.async_get(entity_id).entity_category is None, key
-
-
-
-def test_the_three_comparison_sensors_sort_next_to_each_other():
-    import json
-
-    root = __import__("pathlib").Path(__file__).resolve().parents[1]
-    sensors = json.loads(
-        (root / "custom_components/vhs_benesov/translations/cs.json").read_text("utf-8")
-    )["entity"]["sensor"]
-    names = [sensors[k]["name"] for k in ("change_vs_last_year", "change_vs_last_year_m3", "compare_period")]
-    assert all(n.startswith("Změna oproti loňsku") for n in names)
-    assert names == sorted(names, key=str.casefold)
 
 
 def test_month_sensor_is_zero_when_new_month_not_yet_in_portal_overview():
@@ -1657,7 +1585,7 @@ async def test_history_status_shows_when_the_import_finished(hass: HomeAssistant
     await _setup(hass, entry, _history())
     status = _history_status(hass, entry)
     stamp = datetime.strptime(status.attributes["dokonceno"], "%d.%m.%Y %H:%M")
-    assert status.state == f"hotovo ({status.attributes['dokonceno']})"
+    assert status.state == "hotovo"     # čas dokončení jen v atributu, ať staré datum nemate
     assert abs(stamp - dt_util.now().replace(tzinfo=None)) < timedelta(minutes=5)
 
     saved = await storage.Store(hass, 1, f"{DOMAIN}.history.{entry.entry_id}").async_load()
@@ -1670,7 +1598,8 @@ async def test_history_status_shows_when_the_import_finished(hass: HomeAssistant
     assert await hass.config_entries.async_unload(entry.entry_id)
     await _setup(hass, entry, _history())
     older = _history_status(hass, entry)
-    assert older.state.startswith("hotovo (") and older.state != status.state
+    assert older.state == "hotovo"
+    assert older.attributes["dokonceno"] != status.attributes["dokonceno"]
 
 
 # ---------------------------------------------------------------------------
@@ -2096,3 +2025,12 @@ async def test_month_comparison_is_unknown_without_last_years_data(hass: HomeAss
         "sensor", DOMAIN, f"{entry.entry_id}_month_vs_last_year"
     )
     assert hass.states.get(entity_id).state == "unknown"
+
+
+async def test_comparison_name_in_english(hass: HomeAssistant):
+    hass.config.language = "en"
+    entry, _ = await _setup_with_monthly(
+        hass, _monthly_back_from_today(15.0, 10.0), options={CONF_COMPARE_MONTHS: 1}
+    )
+    state = await _compare_state(hass, entry)
+    assert state.attributes["friendly_name"].endswith("Vs last year – 1 month")

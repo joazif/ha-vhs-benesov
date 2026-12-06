@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VhsBenesovConfigEntry
 from .coordinator import VhsBenesovCoordinator
-from .entity import VhsBenesovEntity
+from .entity import MeterEntity, VhsBenesovEntity, add_meter_entities
+from .submeters import Meter, SubmeterManager
 
 PARALLEL_UPDATES = 1
 
@@ -16,15 +18,16 @@ PARALLEL_UPDATES = 1
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: VhsBenesovConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Vytvořit tlačítko aktualizace."""
+    """Tlačítka aktualizace a zápisu odečtu u každého vodoměru."""
     async_add_entities(
         [
             RefreshButton(entry.runtime_data, entry.entry_id),
             RefreshHistoryButton(entry.runtime_data, entry.entry_id),
         ]
     )
+    add_meter_entities(entry, async_add_entities, lambda *args: [CommitReadingButton(*args)])
 
 
 class RefreshButton(VhsBenesovEntity, ButtonEntity):
@@ -38,8 +41,9 @@ class RefreshButton(VhsBenesovEntity, ButtonEntity):
         self._attr_unique_id = f"{entry_id}_refresh"
 
     async def async_press(self) -> None:
-        """Stáhnout data znovu."""
+        """Stáhnout data znovu a přepočítat ztráty (i když portál nic nového nemá)."""
         await self.coordinator.async_refresh_full()
+        await self.coordinator.submeters.async_recompute()
 
 
 class RefreshHistoryButton(VhsBenesovEntity, ButtonEntity):
@@ -63,3 +67,18 @@ class RefreshHistoryButton(VhsBenesovEntity, ButtonEntity):
         self.coordinator.config_entry.async_create_background_task(
             self.hass, importer.async_import(), "vhs_benesov_history_manual"
         )
+
+
+class CommitReadingButton(MeterEntity, ButtonEntity):
+    """Zapíše rozepsaný odečet (políčka "Nový odečet" a "Čas odečtu") a políčka vyprázdní."""
+
+    _attr_icon = "mdi:content-save-check-outline"
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, meter: Meter, device_info: DeviceInfo
+    ) -> None:
+        super().__init__(manager, entry_id, meter, device_info, "commit_reading")
+        self._attr_translation_key = "main_commit_reading" if self._is_main else "commit_reading"
+
+    async def async_press(self) -> None:
+        await self._manager.async_commit(self._key)

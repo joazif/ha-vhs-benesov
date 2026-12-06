@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Sign in to VHS Benešov remote meter reading",
-        "description": "Enter the same credentials you use on the remote reading portal.",
+        "description": "Enter the credentials you use on the remote reading portal.",
         "data": {
           "username": "Login",
           "password": "Password",
@@ -11,13 +11,13 @@
           "units": "Volume units"
         },
         "data_description": {
-          "import_history": "After setup, downloads the full consumption history from the portal once and writes it to the charts so the trend over time is visible. Takes a few minutes and runs in the background.",
-          "units": "Litres or m³ for the meter reading and consumption. Can be changed later in the integration settings."
+          "import_history": "Downloads the full consumption history from the portal into the charts once. Runs a few minutes in the background.",
+          "units": "For the meter reading and consumption. Can be changed later in the settings."
         }
       },
       "reauth_confirm": {
         "title": "New password",
-        "description": "The password for {login} no longer works. Enter the current one.",
+        "description": "The password for {login} no longer works. Enter the new one.",
         "data": {
           "password": "Password"
         }
@@ -30,7 +30,7 @@
     "abort": {
       "already_configured": "This meter is already configured.",
       "reauth_successful": "Password updated.",
-      "wrong_account": "This login belongs to a different metering point than the configured one. Add it as a new service."
+      "wrong_account": "This login belongs to a different metering point. Add it as a new service."
     }
   },
   "options": {
@@ -39,11 +39,21 @@
         "title": "Settings",
         "data": {
           "compare_months": "Months to compare with last year",
-          "units": "Volume units"
+          "units": "Volume units",
+          "main_source": "Main meter in the balance",
+          "reading_units": "Reading unit",
+          "billing_start": "Billing period start, optional",
+          "billing_months": "Billing period",
+          "price": "Water price, optional"
         },
         "data_description": {
-          "compare_months": "Consumption of the last complete months against the same months a year earlier.",
-          "units": "Display unit for the meter reading and consumption sensors. Applied to all water sensors; it can still be changed per entity in its settings."
+          "compare_months": "The last complete months against the same months last year (Vs last year sensor).",
+          "units": "For the meter reading, consumption and losses. Can be changed per entity in its settings.",
+          "main_source": "Portal: remote reading, 8–25 h late, so the loss is a range. Manual: only readings entered for the main meter. A manual reading in a round always wins.",
+          "reading_units": "For New reading and the Meter reading sensors. m³ as on the dial, with a decimal point: 4473.925. Consumption and losses follow Volume units.",
+          "billing_start": "Date of the last reading on the invoice. Later periods follow automatically. Without a date no period is tracked.",
+          "billing_months": "How often VHS bills.",
+          "price": "Water and sewage per m³ incl. VAT, from the VHS price list. Sensors then also show the amount in CZK."
         }
       }
     }
@@ -54,7 +64,7 @@
         "name": "Meter reading"
       },
       "consumption_month": {
-        "name": "Consumption this month"
+        "name": "Consumption – this month"
       },
       "last_reading": {
         "name": "Last reading"
@@ -63,43 +73,58 @@
         "name": "Last portal check"
       },
       "consumption_week": {
-        "name": "Consumption this week"
+        "name": "Consumption – this week"
       },
       "day_part_00": {
-        "name": "00–06 h"
+        "name": "Last day 00–06 h"
       },
       "day_part_06": {
-        "name": "06–12 h"
+        "name": "Last day 06–12 h"
       },
       "day_part_12": {
-        "name": "12–18 h"
+        "name": "Last day 12–18 h"
       },
       "day_part_18": {
-        "name": "18–24 h"
+        "name": "Last day 18–24 h"
       },
       "history_status": {
         "name": "History status"
       },
       "last_complete_day": {
-        "name": "Consumption last complete day"
+        "name": "Consumption – last day"
       },
       "last_complete_day_date": {
-        "name": "Day of consumption"
-      },
-      "change_vs_last_year": {
-        "name": "Change vs last year in %"
-      },
-      "change_vs_last_year_m3": {
-        "name": "Change vs last year in volume"
-      },
-      "compare_period": {
-        "name": "Change vs last year period"
+        "name": "Last day"
       },
       "compare_summary": {
-        "name": "Vs last year – recent months"
+        "name": "Vs last year – {months}"
       },
       "month_vs_last_year": {
         "name": "Vs last year – this month"
+      },
+      "loss": {
+        "name": "Loss"
+      },
+      "reading": {
+        "name": "Meter reading"
+      },
+      "last_reading_time": {
+        "name": "Last reading time"
+      },
+      "main_reading": {
+        "name": "Manual reading – value"
+      },
+      "main_last_reading_time": {
+        "name": "Manual reading – time"
+      },
+      "round_reading": {
+        "name": "Reading in the last round"
+      },
+      "billing_usage": {
+        "name": "Consumption – billing period"
+      },
+      "billing_loss": {
+        "name": "Loss – billing period"
       }
     },
     "button": {
@@ -108,6 +133,36 @@
       },
       "refresh_history": {
         "name": "Download history"
+      },
+      "commit_reading": {
+        "name": "Save reading"
+      },
+      "main_commit_reading": {
+        "name": "Save manual reading"
+      }
+    },
+    "number": {
+      "new_reading": {
+        "name": "New reading"
+      },
+      "main_new_reading": {
+        "name": "New manual reading"
+      }
+    },
+    "date": {
+      "reading_date": {
+        "name": "Reading date"
+      },
+      "main_reading_date": {
+        "name": "Manual reading date"
+      }
+    },
+    "time": {
+      "reading_time": {
+        "name": "Reading time"
+      },
+      "main_reading_time": {
+        "name": "Manual reading time"
       }
     }
   },
@@ -123,6 +178,138 @@
       "options": {
         "l": "Litres (l)",
         "m3": "Cubic metres (m³)"
+      }
+    },
+    "main_source": {
+      "options": {
+        "portal": "VHS portal",
+        "manual": "Manual"
+      }
+    },
+    "source": {
+      "options": {
+        "manual": "Manual or API",
+        "entity": "From another entity (e.g. ESP)"
+      }
+    },
+    "billing_months": {
+      "options": {
+        "1": "Monthly",
+        "3": "Quarterly",
+        "6": "Half-yearly",
+        "12": "Yearly"
+      }
+    }
+  },
+  "config_subentries": {
+    "submeter": {
+      "entry_type": "Sub-meter",
+      "initiate_flow": {
+        "user": "Add sub-meter",
+        "reconfigure": "Edit sub-meter"
+      },
+      "step": {
+        "user": {
+          "title": "Sub-meter",
+          "data": {
+            "name": "Name",
+            "parent": "Parent meter",
+            "source": "Reading source",
+            "initial_value": "Reading, optional",
+            "initial_date": "Reading date, optional",
+            "initial_time": "Reading time, optional",
+            "serial": "Meter serial number, optional"
+          },
+          "data_description": {
+            "parent": "The meter water flows from into this one. The loss is computed there.",
+            "source": "Manual: enter readings on the meter device (New reading, Save reading) or with the vhs_benesov.record_reading action. From another entity: the value comes from a sensor (e.g. an ESP pulse counter) you pick in the next step.",
+            "initial_value": "Dial value in the unit shown at the field, e.g. 4473.925 m³. Further readings go on the meter device.",
+            "initial_date": "E.g. the day the photo was taken. Without date and time it is now.",
+            "initial_time": "E.g. 17:51. Required with a date.",
+            "serial": "Serial number from the dial; shown on the device."
+          }
+        },
+        "reconfigure": {
+          "title": "Sub-meter",
+          "data": {
+            "name": "Name",
+            "parent": "Parent meter",
+            "source": "Reading source",
+            "serial": "Meter serial number, optional"
+          },
+          "data_description": {
+            "parent": "The meter water flows from into this one. The loss is computed there.",
+            "source": "Manual: enter readings on the meter device (New reading, Save reading) or with the vhs_benesov.record_reading action. From another entity: the value comes from a sensor (e.g. an ESP pulse counter) you pick in the next step.",
+            "serial": "Serial number from the dial; shown on the device."
+          }
+        },
+        "entity": {
+          "title": "Entity with the reading",
+          "data": {
+            "source_entity": "Entity with the reading",
+            "offset_l": "Offset from the dial (L)"
+          },
+          "data_description": {
+            "source_entity": "A sensor with a water volume; L and m³ are converted automatically.",
+            "offset_l": "Added to the entity value so it matches the dial (e.g. −55)."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Enter a name.",
+        "time_in_future": "The reading time is in the future.",
+        "invalid_time": "Invalid time.",
+        "value_required": "Enter a value for the time.",
+        "time_required": "Fill in the time as well as the date."
+      },
+      "abort": {
+        "reconfigure_successful": "Saved."
+      }
+    }
+  },
+  "exceptions": {
+    "reading_in_future": {
+      "message": "The reading time is in the future."
+    },
+    "negative_reading": {
+      "message": "A meter reading cannot be negative."
+    },
+    "no_pending_value": {
+      "message": "Fill in New reading first."
+    },
+    "reading_not_found": {
+      "message": "There is no reading at this time (± 1 minute)."
+    },
+    "time_required": {
+      "message": "Fill in the time as well as the date."
+    },
+    "reading_jump": {
+      "message": "The reading is {jump} m³ higher than the previous one. Is the decimal point missing? If it is right, delete the previous reading first."
+    }
+  },
+  "services": {
+    "record_reading": {
+      "name": "Record reading",
+      "description": "Records the dial value in litres, optionally with the reading time. Target the meter's New reading field.",
+      "fields": {
+        "value": {
+          "name": "Value (L)",
+          "description": "Dial value in litres, e.g. 45205 (dial 45.205 m³)."
+        },
+        "time": {
+          "name": "Reading time",
+          "description": "When the meter was read (e.g. when the photo was taken). Defaults to now."
+        }
+      }
+    },
+    "delete_reading": {
+      "name": "Delete reading",
+      "description": "Deletes the reading at the given time (to the minute), or the latest one.",
+      "fields": {
+        "time": {
+          "name": "Reading time",
+          "description": "Time of the reading to delete."
+        }
       }
     }
   }

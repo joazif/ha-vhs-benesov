@@ -101,8 +101,9 @@ class HistoryStatus:
 
 
 def _done_state(finished: str | None) -> str:
-    """Stav po dokončení; s datem a časem, aby bylo vidět, kdy historie naposled doběhla."""
-    return f"hotovo ({finished})" if finished else "hotovo"
+    """Stav po dokončení. Kdy import doběhl, ukazuje atribut ``dokonceno``; v textu stavu by
+    staré datum vypadalo, jako by se statistika od té doby nedoplňovala."""
+    return "hotovo"
 
 
 def _checkpoint_from(data: dict[str, Any]) -> Checkpoint | None:

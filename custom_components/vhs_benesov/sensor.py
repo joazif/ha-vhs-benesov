@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from homeassistant.components.recorder import DOMAIN as RECORDER_DOMAIN
+from homeassistant.components.recorder.models import (
+    StatisticData,
+    StatisticMeanType,
+    StatisticMetaData,
+)
+from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfVolume
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.const import EntityCategory, UnitOfVolume
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import VhsBenesovConfigEntry
@@ -27,9 +35,28 @@ from .api import (
     latest_complete_day,
     year_over_year,
 )
-from .const import CONF_COMPARE_MONTHS, CONF_UNITS, DEFAULT_COMPARE_MONTHS, DEFAULT_UNITS
+from .const import (
+    CONF_BILLING_START,
+    CONF_COMPARE_MONTHS,
+    CONF_PRICE,
+    CONF_READING_UNITS,
+    CONF_UNITS,
+    DEFAULT_COMPARE_MONTHS,
+    DEFAULT_READING_UNITS,
+    DEFAULT_UNITS,
+    MAIN_METER,
+    SOURCE_ENTITY,
+)
 from .coordinator import CHECK_INTERVAL, VhsBenesovCoordinator
-from .entity import VhsBenesovEntity
+from .balance import Period, Reading
+from .entity import (
+    MeterEntity,
+    VhsBenesovEntity,
+    add_meter_entities,
+    main_device_info,
+    submeter_device_info,
+)
+from .submeters import Meter, SubmeterManager, is_reset, readings_signature
 
 PARALLEL_UPDATES = 0
 
@@ -52,21 +79,6 @@ def _last_complete_day_date(data: MeterData) -> date | None:
 
 def _year_over_year(data: MeterData, months: int) -> dict | None:
     return year_over_year(data.monthly_m3, data.index_day, months)
-
-
-def _change_vs_last_year(data: MeterData, months: int) -> float | None:
-    result = _year_over_year(data, months)
-    return round(result["change_percent"], 1) if result else None
-
-
-def _compare_period(data: MeterData, months: int) -> str | None:
-    result = _year_over_year(data, months)
-    return format_period(result) if result else None
-
-
-def _change_m3(data: MeterData, months: int) -> float | None:
-    result = _year_over_year(data, months)
-    return round(result["now_m3"] - result["then_m3"], 3) if result else None
 
 
 def _volume_text(m3: float, units: str) -> str:
@@ -93,6 +105,21 @@ def _compare_summary(data: MeterData, months: int, units: str) -> str | None:
     """Srovnání s loňskem jednou větou (celé měsíce)."""
     result = _year_over_year(data, months)
     return _summary_text(result, units) if result else None
+
+
+def _months_text(months: int, language: str) -> str:
+    """Počet měsíců se správným tvarem slova: "1 měsíc", "3 měsíce", "6 měsíců" (anglicky "months").
+
+    Zástupný text musí být v překladech všech jazyků stejný, tvar slova se proto vybírá tady
+    podle jazyka Home Assistantu (v tom se názvy entit překládají).
+    """
+    if not language.lower().startswith("cs"):
+        return f"{months} month" if months == 1 else f"{months} months"
+    if months == 1:
+        return "1 měsíc"
+    if 2 <= months <= 4:
+        return f"{months} měsíce"
+    return f"{months} měsíců"
 
 
 def _day_span(first: date, last: date) -> str:
@@ -173,14 +200,6 @@ SENSORS: tuple[VhsSensorDescription, ...] = (
         value_fn=_last_complete_day_date,
     ),
     VhsSensorDescription(
-        key="compare_period",
-        translation_key="compare_period",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:calendar-range",
-        value_fn=_compare_period,
-        uses_compare_months=True,
-    ),
-    VhsSensorDescription(
         key="compare_summary",
         translation_key="compare_summary",
         icon="mdi:compare-horizontal",
@@ -210,35 +229,13 @@ SENSORS: tuple[VhsSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=_last_reading,
     ),
-    VhsSensorDescription(
-        key="change_vs_last_year",
-        translation_key="change_vs_last_year",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:trending-up",
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-        suggested_display_precision=0,
-        value_fn=_change_vs_last_year,
-        uses_compare_months=True,
-    ),
-    VhsSensorDescription(
-        key="change_vs_last_year_m3",
-        translation_key="change_vs_last_year_m3",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        icon="mdi:water-plus",
-        device_class=SensorDeviceClass.WATER,
-        native_unit_of_measurement=UnitOfVolume.CUBIC_METERS,
-        suggested_display_precision=1,
-        value_fn=_change_m3,
-        uses_compare_months=True,
-    ),
 )
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: VhsBenesovConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
     async_add_entities(
@@ -250,6 +247,48 @@ async def async_setup_entry(
             *(DayPartSensor(coordinator, entry.entry_id, hour) for hour in DAY_PART_HOURS),
         ]
     )
+    # Stav a čas posledního odečtu u každého vodoměru.
+    in_reading_m3 = entry.options.get(CONF_READING_UNITS, DEFAULT_READING_UNITS) == "m3"
+    add_meter_entities(
+        entry,
+        async_add_entities,
+        lambda *args: [
+            MeterReadingSensor(*args, in_m3=in_reading_m3),
+            LastReadingTimeSensor(*args),
+        ],
+    )
+    # Fakturační období: spotřeba u každého vodoměru od začátku období (když je nastavené).
+    billing = bool(entry.options.get(CONF_BILLING_START))
+    price = entry.options.get(CONF_PRICE)
+    units_m3 = str(entry.options.get(CONF_UNITS, DEFAULT_UNITS)).lower() == "m3"
+    if billing:
+        add_meter_entities(
+            entry,
+            async_add_entities,
+            lambda *args: [BillingUsageSensor(*args, price=price, in_m3=units_m3)],
+        )
+    # Ztráta u každého vodoměru, pod kterým jsou podružné vodoměry.
+    manager = coordinator.submeters
+    in_m3 = entry.options.get(CONF_READING_UNITS, DEFAULT_READING_UNITS) == "m3"
+    for parent in manager.groups:
+        if parent == MAIN_METER:
+            device = main_device_info(coordinator, entry.entry_id)
+        else:
+            device = submeter_device_info(
+                entry.entry_id, manager.meters[parent], manager.main_device_id
+            )
+        entities = [
+            LossSensor(manager, entry.entry_id, parent, device),
+            RoundReadingSensor(manager, entry.entry_id, parent, device, in_m3=in_m3),
+        ]
+        if billing:
+            entities.append(
+                BillingLossSensor(manager, entry.entry_id, parent, device, price=price)
+            )
+        if parent == MAIN_METER:
+            async_add_entities(entities)
+        else:
+            async_add_entities(entities, config_subentry_id=parent)
 
 
 class VhsSensor(VhsBenesovEntity, SensorEntity):
@@ -266,6 +305,12 @@ class VhsSensor(VhsBenesovEntity, SensorEntity):
         super().__init__(coordinator, entry_id)
         self.entity_description = description
         self._attr_unique_id = f"{entry_id}_{description.key}"
+        if description.key == "compare_summary":
+            # Počet měsíců z nastavení do názvu: "Proti loňsku – 3 měsíce". Po změně nastavení
+            # se integrace načte znovu, takže název drží krok.
+            self._attr_translation_placeholders = {
+                "months": _months_text(self._compare_months, coordinator.hass.config.language)
+            }
 
     @property
     def _compare_months(self) -> int:
@@ -292,9 +337,12 @@ class VhsSensor(VhsBenesovEntity, SensorEntity):
         data = self.coordinator.data
         key = self.entity_description.key
         if key == "meter_index":
+            at = data.last_reading
             return {
                 "stav_k_datu": data.index_day.isoformat() if data.index_day else None,
-                "stav_k_casu": data.last_reading.isoformat() if data.last_reading else None,
+                "stav_k_casu": at.isoformat() if at else None,
+                # Čitelně pro dashboard: „6. 12. 4:42“ (čas odečtu, jak ho ukazuje portál).
+                "cas_stavu": f"{at.day}. {at.month}. {at.hour}:{at:%M}" if at else None,
             }
         if key == "last_reading":
             importer = self.coordinator.history
@@ -311,22 +359,15 @@ class VhsSensor(VhsBenesovEntity, SensorEntity):
             return {"den": found[0].isoformat()} if found else None
         if key == "compare_summary":
             result = _year_over_year(data, self._compare_months)
-            return {"obdobi": format_period(result)} if result else None
-        if key in ("change_vs_last_year", "change_vs_last_year_m3"):
-            result = _year_over_year(data, self._compare_months)
             if not result:
                 return None
-            attrs = {
-                "obdobi": f"{result['from']:%m/%Y} – {result['to']:%m/%Y}",
+            return {
+                "obdobi": format_period(result),
                 "spotreba_m3": round(result["now_m3"], 3),
                 "loni_m3": round(result["then_m3"], 3),
+                "zmena_procent": round(result["change_percent"], 1),
+                "zmena_litry": round((result["now_m3"] - result["then_m3"]) * 1000),
             }
-            # Druhý senzor doplňuje k rozdílu procenta a naopak.
-            if key == "change_vs_last_year":
-                attrs["rozdil_m3"] = round(result["now_m3"] - result["then_m3"], 3)
-            else:
-                attrs["zmena_procent"] = round(result["change_percent"], 1)
-            return attrs
         return None
 
 
@@ -513,3 +554,439 @@ class DayPartSensor(VhsBenesovEntity, SensorEntity):
             "prumer_l": round(sum(values) / len(values)),
             "dnu_v_prumeru": len(values),
         }
+
+
+# Kolik posledních období se ukazuje v atributu ``obdobi``.
+LOSS_HISTORY = 10
+
+
+def _litres(m3: float) -> int:
+    return round(m3 * 1000)
+
+
+def _period_attrs(period: Period) -> dict[str, Any]:
+    percent = period.percent
+    attrs: dict[str, Any] = {
+        "od": dt_util.as_local(period.start).isoformat(timespec="minutes"),
+        "do": dt_util.as_local(period.end).isoformat(timespec="minutes"),
+        "ztrata_l": _litres(period.loss.est),
+        "procent": round(percent, 1) if percent is not None else None,
+    }
+    if not period.loss.is_exact:
+        attrs["rozsah_l"] = [_litres(period.loss.low), _litres(period.loss.high)]
+    return attrs
+
+
+class LossSensor(SensorEntity):
+    """Kolik vody naměřil vodoměr navíc proti součtu svých podružných (poslední období).
+
+    Kladná hodnota znamená, že podružné vodoměry naměřily méně (únik, podměřování, odběr
+    bez vodoměru). U hlavního vodoměru z portálu je hodnota odhad uprostřed rozsahu
+    ``rozsah_l`` (portál zná spotřebu jen po šesti hodinách).
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "loss"
+    _attr_icon = "mdi:water-alert"
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo
+    ) -> None:
+        self._manager = manager
+        self._parent = parent
+        self._attr_unique_id = f"{entry_id}_{parent}_loss"
+        self._attr_device_info = device_info
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> int | None:
+        result = self._manager.balances.get(self._parent)
+        last = result.last if result else None
+        return _litres(last.loss.est) if last else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        result = self._manager.balances.get(self._parent)
+        children = self._manager.groups.get(self._parent, [])
+        attrs: dict[str, Any] = {
+            "podruzne": [self._manager.meters[c].name for c in children],
+        }
+        if result is None:
+            return attrs
+        attrs["ceka_na_portal"] = result.waiting_for_parent
+        if result.skipped_resets:
+            attrs["preskoceno_vymena"] = result.skipped_resets
+        last = result.last
+        if last is None:
+            return attrs
+        attrs.update(_period_attrs(last))
+        # Záporná ztráta = podružné naměřily víc; kladně pro popisek "nadměrek +6 L".
+        if attrs["ztrata_l"] < 0:
+            attrs["nadmerek_l"] = -attrs["ztrata_l"]
+        attrs["nadrazeny_l"] = _litres(last.parent.est)
+        # Stav nadřazeného v čase posledního kola (u hlavního z portálu odhad v rozsahu),
+        # aby šel na nákresu ukázat vedle odečtů podružných ze stejné chvíle.
+        end = dt_util.as_local(last.end)
+        attrs["cas_odectu"] = f"{end.day}. {end.month}. {end:%H:%M}"
+        if last.parent_end is not None:
+            attrs["nadrazeny_stav_l"] = _litres(last.parent_end.est)
+            if not last.parent_end.is_exact:
+                attrs["nadrazeny_stav_rozsah_l"] = [
+                    _litres(last.parent_end.low), _litres(last.parent_end.high)
+                ]
+        attrs["podruzne_l"] = _litres(last.children)
+        total = result.total()
+        if total is not None and len(result.periods) > 1:
+            percent = total.percent
+            attrs["celkem_od"] = dt_util.as_local(total.start).isoformat(timespec="minutes")
+            attrs["celkem_l"] = _litres(total.loss.est)
+            attrs["celkem_procent"] = round(percent, 1) if percent is not None else None
+        attrs["obdobi"] = [_period_attrs(p) for p in result.periods[-LOSS_HISTORY:]]
+        return attrs
+
+
+def reading_statistics(readings: Sequence[Reading], until: datetime) -> list[StatisticData]:
+    """Hodinové řádky statistiky stavu (l) podle času odečtů, do hodiny před ``until``.
+
+    Stav v hodině je poslední odečet do jejího konce, ``sum`` je spotřeba od prvního odečtu.
+    Velký pokles stavu (výměna vodoměru) se bere jako nový začátek, jako u total_increasing;
+    malý pokles (nepřesný odečet) spotřebu nemění.
+    """
+    if not readings:
+        return []
+    hour = readings[0].at.replace(minute=0, second=0, microsecond=0)
+    end = until.replace(minute=0, second=0, microsecond=0)
+    rows: list[StatisticData] = []
+    index, state, total = 0, None, 0.0
+    while hour < end:
+        hour_end = hour + timedelta(hours=1)
+        while index < len(readings) and readings[index].at < hour_end:
+            value = readings[index].value * 1000
+            if state is not None:
+                if value >= state:
+                    total += value - state
+                elif is_reset(state, value):
+                    total += value
+            state = value
+            index += 1
+        rows.append(StatisticData(start=hour, state=round(state, 3), sum=round(total, 3)))
+        hour = hour_end
+    return rows
+
+
+def _suggest_reading_unit(entity: SensorEntity, in_m3: bool) -> None:
+    """Doporučená jednotka a přesnost podle nastavení Jednotka odečtů (pro nové entity)."""
+    if in_m3:
+        entity._attr_suggested_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+        entity._attr_suggested_display_precision = 3
+
+
+class RoundReadingSensor(SensorEntity):
+    """Stav nadřazeného vodoměru v čase posledního kola odečtů (l).
+
+    U hlavního vodoměru z portálu je to odhad (rozsah v atributu ``rozsah_l``), aby šel
+    na nákresu ukázat vedle odečtů podružných ze stejné chvíle.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "round_reading"
+    _attr_icon = "mdi:counter"
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_suggested_display_precision = 0
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo,
+        *, in_m3: bool = False,
+    ) -> None:
+        self._manager = manager
+        self._parent = parent
+        self._attr_unique_id = f"{entry_id}_{parent}_round_reading"
+        self._attr_device_info = device_info
+        _suggest_reading_unit(self, in_m3)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
+
+    def _last(self) -> Period | None:
+        result = self._manager.balances.get(self._parent)
+        return result.last if result else None
+
+    @property
+    def native_value(self) -> int | None:
+        last = self._last()
+        if last is None or last.parent_end is None:
+            return None
+        return _litres(last.parent_end.est)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        last = self._last()
+        if last is None or last.parent_end is None:
+            return None
+        end = dt_util.as_local(last.end)
+        attrs: dict[str, Any] = {"cas_odectu": f"{end.day}. {end.month}. {end:%H:%M}"}
+        if not last.parent_end.is_exact:
+            attrs["rozsah_l"] = [_litres(last.parent_end.low), _litres(last.parent_end.high)]
+        return attrs
+
+
+def _first_change(
+    old: Sequence[Reading] | None, new: Sequence[Reading]
+) -> datetime | None:
+    """Čas nejstaršího přidaného, smazaného nebo změněného odečtu; None = vše znovu."""
+    if old is None:
+        return None
+    for before, after in zip(old, new):
+        if before != after:
+            return min(before.at, after.at)
+    if len(old) == len(new):
+        return None
+    return (old if len(old) > len(new) else new)[min(len(old), len(new))].at
+
+
+class MeterReadingSensor(MeterEntity, SensorEntity):
+    """Stav vodoměru z posledního odečtu (l).
+
+    Graf historie v HA ukazuje stav podle času zápisu, odečty se ale zapisují i zpětně.
+    Senzor proto po každé změně odečtů přepíše svou dlouhodobou statistiku podle času
+    odečtů (po hodinách); nové hodiny pak doplňuje rekordér jako u každého senzoru.
+    """
+
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:counter"
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, meter: Meter, device_info: DeviceInfo,
+        *, in_m3: bool = False,
+    ) -> None:
+        super().__init__(manager, entry_id, meter, device_info, "reading")
+        self._attr_translation_key = "main_reading" if self._is_main else "reading"
+        _suggest_reading_unit(self, in_m3)
+        self._imported: tuple[Reading, ...] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._manager.async_add_listener(self._async_changed))
+        self._async_changed()
+
+    @callback
+    def _async_changed(self) -> None:
+        self.async_write_ha_state()
+        readings = tuple(self._manager.readings.get(self._key, ()))
+        if readings == self._imported or not readings:
+            return
+        signature = readings_signature(readings)
+        if (
+            self._imported is None
+            and self._manager.statistics_signatures.get(self._key) == signature
+        ):
+            self._imported = readings        # po startu: statistika už odpovídá odečtům
+            return
+        rows = reading_statistics(readings, dt_util.utcnow())
+        since = _first_change(self._imported, readings)
+        if since is not None:
+            # Hodiny před první změnou se nemění, stačí přepsat zbytek.
+            hour = since.replace(minute=0, second=0, microsecond=0)
+            rows = [row for row in rows if row["start"] >= hour]
+        self._imported = readings
+        self._manager.mark_statistics(self._key, signature)
+        if not rows:
+            return
+        async_import_statistics(
+            self.hass,
+            StatisticMetaData(
+                mean_type=StatisticMeanType.NONE,
+                has_sum=True,
+                name=None,
+                source=RECORDER_DOMAIN,
+                statistic_id=self.entity_id,
+                unit_class="volume",
+                unit_of_measurement=UnitOfVolume.LITERS,
+            ),
+            rows,
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        reading = self._manager.last_reading(self._key)
+        return round(reading.value * 1000, 3) if reading else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        reading = self._manager.last_reading(self._key)
+        meter = self._manager.meters[self._key]
+        attrs: dict[str, Any] = {"pocet_odectu": len(self._manager.readings.get(self._key, []))}
+        if reading is not None:
+            attrs["cas_odectu"] = dt_util.as_local(reading.at).isoformat(timespec="minutes")
+            attrs["zdroj"] = reading.source
+        if meter.source == SOURCE_ENTITY and meter.source_entity:
+            attrs["entita"] = meter.source_entity
+        return attrs
+
+
+class LastReadingTimeSensor(MeterEntity, SensorEntity):
+    """Kdy byl vodoměr naposledy odečten (čas odečtu, ne čas zápisu)."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, meter: Meter, device_info: DeviceInfo
+    ) -> None:
+        super().__init__(manager, entry_id, meter, device_info, "last_reading_time")
+        self._attr_translation_key = (
+            "main_last_reading_time" if self._is_main else "last_reading_time"
+        )
+
+    @property
+    def native_value(self) -> datetime | None:
+        reading = self._manager.last_reading(self._key)
+        return reading.at if reading else None
+
+
+def _day_text(at: datetime) -> str:
+    local = dt_util.as_local(at)
+    return f"{local.day}. {local.month}. {local.year}"
+
+
+def _money(m3: float, price: float | None) -> int | None:
+    return None if price is None else round(m3 * price)
+
+
+def _money_text(kc: int) -> str:
+    """Částka s mezerou mezi tisíci, jak se v Česku píše: "1 250 Kč"."""
+    return f"{kc:,}".replace(",", "\u00a0").replace("-", "−") + "\u00a0Kč"
+
+
+def _period_info(manager: SubmeterManager) -> dict[str, Any]:
+    """Začátek a konec fakturačního období (konec = poslední den období)."""
+    if manager.billing_period is None:
+        return {}
+    start, end = manager.billing_period
+    return {
+        "obdobi_od": _day_text(start),
+        "obdobi_do": _day_text(end - timedelta(days=1)),
+    }
+
+
+class BillingUsageSensor(MeterEntity, SensorEntity):
+    """Spotřeba vodoměru od začátku fakturačního období (l).
+
+    Hlavní vodoměr bere stav z portálu (při zdroji Portál), podružné z odečtů. Stav na
+    začátku období se dopočítá z odečtů kolem něj; atribut ``od`` říká, odkdy se opravdu
+    počítá (bez odečtu před začátkem od prvního odečtu v období).
+    """
+
+    _attr_device_class = SensorDeviceClass.WATER
+    _attr_state_class = SensorStateClass.TOTAL
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:receipt-text-outline"
+    _attr_translation_key = "billing_usage"
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, meter: Meter, device_info: DeviceInfo,
+        *, price: float | None = None, in_m3: bool = False,
+    ) -> None:
+        super().__init__(manager, entry_id, meter, device_info, "billing_usage")
+        self._price = price
+        if in_m3:
+            self._attr_suggested_unit_of_measurement = UnitOfVolume.CUBIC_METERS
+            self._attr_suggested_display_precision = 3
+
+    @property
+    def last_reset(self) -> datetime | None:
+        period = self._manager.billing_period
+        return period[0] if period else None
+
+    @property
+    def native_value(self) -> int | None:
+        usage = self._manager.billing_usage.get(self._key)
+        return _litres(usage.used) if usage else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        attrs = _period_info(self._manager)
+        usage = self._manager.billing_usage.get(self._key)
+        if usage is None or not attrs:
+            return attrs or None
+        attrs["od"] = dt_util.as_local(usage.since).isoformat(timespec="minutes")
+        attrs["do"] = dt_util.as_local(usage.until).isoformat(timespec="minutes")
+        attrs["presny_zacatek"] = usage.exact_start
+        if usage.filled:
+            # Začátek období dopočtený ze společného vodoměru (výměna, chybějící odečet).
+            attrs["dopocteno_l"] = _litres(usage.filled)
+        if usage.before:
+            # Voda od celého m³ do začátku období; VHS fakturuje celé m³, fakturuje ji teď.
+            attrs["pred_zacatkem_l"] = _litres(usage.before)
+        if self._price is not None:
+            attrs["cena_kc"] = _money(usage.used, self._price)
+            attrs["cena"] = _money_text(attrs["cena_kc"])
+        projection = usage.projection(self._manager.billing_period[1])
+        if projection is not None:
+            attrs["odhad_l"] = _litres(projection)
+            if self._price is not None:
+                attrs["odhad_kc"] = _money(projection, self._price)
+                attrs["odhad_cena"] = _money_text(attrs["odhad_kc"])
+        return attrs
+
+
+class BillingLossSensor(SensorEntity):
+    """Ztráta pod vodoměrem od začátku fakturačního období (l).
+
+    Součet ztrát mezi koly odečtů; období přes začátek fakturace se započítá poměrnou částí.
+    """
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "billing_loss"
+    _attr_icon = "mdi:water-alert-outline"
+    _attr_native_unit_of_measurement = UnitOfVolume.LITERS
+
+    def __init__(
+        self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo,
+        *, price: float | None = None,
+    ) -> None:
+        self._manager = manager
+        self._parent = parent
+        self._price = price
+        self._attr_unique_id = f"{entry_id}_{parent}_billing_loss"
+        self._attr_device_info = device_info
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> int | None:
+        loss = self._manager.billing_loss.get(self._parent)
+        return _litres(loss.loss.est) if loss else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        attrs = _period_info(self._manager)
+        loss = self._manager.billing_loss.get(self._parent)
+        if loss is None or not attrs:
+            return attrs or None
+        attrs.update(_period_attrs(loss))
+        if attrs["ztrata_l"] < 0:
+            attrs["nadmerek_l"] = -attrs["ztrata_l"]
+        attrs["nadrazeny_l"] = _litres(loss.parent.est)
+        attrs["podruzne_l"] = _litres(loss.children)
+        usage = self._manager.billing_usage.get(self._parent)
+        if usage is not None and usage.before:
+            # Hlavní počítá od celého m³ (jako faktura), podružné od začátku období.
+            attrs["posunuty_zacatek_l"] = _litres(usage.before)
+            attrs["ztrata_v_obdobi_l"] = _litres(loss.loss.est - usage.before)
+        if self._price is not None:
+            attrs["cena_kc"] = _money(loss.loss.est, self._price)
+            attrs["cena"] = _money_text(attrs["cena_kc"])
+        return attrs

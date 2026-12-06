@@ -30,6 +30,8 @@
 - **Vlastní statistika spotřeby** po hodinách pro grafy a Energy dashboard: celá historie od
   začátku dálkových odečtů a průběžné doplňování, každá spotřeba ve správném dni.
 - **Víc měřidel:** každé přihlášení je samostatná služba.
+- **Podružné vodoměry v domě:** zadávání odečtů ručně, přes API nebo z jiné entity a výpočet,
+  **kde se ztrácí voda** (hlavní vodoměr proti podružným, větev proti bytům).
 - Při vypršení nebo změně hesla nabídne Home Assistant nové přihlášení.
 
 ## Instalace
@@ -55,7 +57,10 @@ Zadáš **login a heslo** z portálu dálkových odečtů a vybereš:
 - **Stáhnout historická data:** výchozí Ano, běží na pozadí několik minut.
 
 Později jde v **Nastavení → Zařízení a služby → VHS Benešov → ⚙** změnit počet
-měsíců pro srovnání s loňskem (1, 3 nebo 6) a **jednotky objemu** (litry jsou výchozí, nebo m³).
+měsíců pro srovnání s loňskem (1, 3 nebo 6), **jednotky objemu** (litry jsou výchozí, nebo m³),
+**zdroj hlavního vodoměru** pro bilanci podružných vodoměrů (portál, nebo ručně) a **jednotku
+odečtů** (litry, nebo m³ jako na číselníku). Tamtéž se nastavuje **fakturační období**
+(viz níže).
 
 ### Jednotky
 
@@ -63,6 +68,12 @@ Volba **Jednotky objemu** nastaví litry nebo m³ všem senzorům s vodou najedn
 spotřeby, změna, části dne); převod hodnot i statistik dělá Home Assistant. U jednotlivé
 entity jde jednotku změnit i v jejím nastavení (⚙ → Jednotka měření) a integrace ji při
 restartu nepřepíše, přenastaví ji jen při změně volby.
+
+Volba **Jednotka odečtů** platí zvlášť pro zadávání odečtů a senzory stavu vodoměrů
+(*Nový odečet*, *Stav vodoměru*, *Stav v posledním kole*, první odečet při přidání vodoměru).
+V **m³** se odečet opisuje jako na číselníku: kubíky z koleček, desetinná čárka a ručičky,
+např. `4473,925`. Spotřeba a ztráty zůstávají v jednotkách objemu, akce `record_reading`
+je vždy v litrech.
 
 ### Víc měřidel
 
@@ -80,13 +91,13 @@ zvolil (výchozí litry, viz Jednotky); atributy s `_m3` v názvu jsou vždy v m
 
 | Senzor | Stav | Atributy |
 |---|---|---|
-| Aktuální stav vodoměru | `912 027 l` (`912,027 m³`) | `stav_k_datu`, `stav_k_casu` |
+| Aktuální stav vodoměru | `912 027 l` (`912,027 m³`) | `stav_k_datu`, `stav_k_casu`, `cas_stavu` |
 | Poslední odečet | datum a čas | `zverejneno`, `zpozdeni_hodin` |
-| Proti loňsku – poslední měsíce | `o 68 % víc (+27 000 l)` | `obdobi` |
+| Proti loňsku – 3 měsíce | `o 68 % víc (+27 000 l)` | `obdobi`, `spotreba_m3`, `loni_m3`, `zmena_procent`, `zmena_litry` |
 | Proti loňsku – tento měsíc | `o 15 % méně (−1 840 l)` | `obdobi`, `spotreba_m3`, `loni_m3`, `zmena_procent` |
-| Spotřeba poslední úplný den | `875 l` | `den` |
-| Spotřeba tento týden | `1 581 l` | — |
-| Spotřeba v tomto měsíci | `20 751 l` | — |
+| Spotřeba – poslední den | `875 l` | `den` |
+| Spotřeba – tento týden | `1 581 l` | — |
+| Spotřeba – v tomto měsíci | `20 751 l` | — |
 
 - **Poslední odečet** má atributy `zverejneno` (kdy integrace nový odečet poprvé uviděla) a
   `zpozdeni_hodin` (o kolik později, než byl odečten). Ukazují, jaké zpoždění portál zrovna má.
@@ -96,44 +107,183 @@ zvolil (výchozí litry, viz Jednotky); atributy s `_m3` v názvu jsou vždy v m
   si Home Assistant k němu nevede vlastní dlouhodobou statistiku. Ta by byla kvůli zpoždění
   portálu o hodiny až půl dne posunutá. Pro grafy a Energy dashboard slouží statistika spotřeby
   (viz Historie spotřeby).
-- **Spotřeba poslední úplný den** je součet čtyř šestihodinových kroků dne, který portál zná
-  celý. Den, ke kterému patří, ukazuje atribut `den` a v Diagnostice senzor *Den spotřeby*.
-- **Spotřeba tento týden** se počítá od pondělí do posledního dne, který portál zná, včetně
+- **Spotřeba – poslední den** je součet čtyř šestihodinových kroků posledního dne, který portál
+  zná celý. Který den to je, ukazuje atribut `den` a v Diagnostice senzor *Poslední den*.
+- **Spotřeba – tento týden** se počítá od pondělí do posledního dne, který portál zná, včetně
   neúplného, takže do dalšího odečtu ještě roste.
-- **Proti loňsku – poslední měsíce** srovnává poslední úplné měsíce se stejnými měsíci o rok
-  dřív (výchozí tři, např. `7–9/25 vs 7–9/26` v atributu `obdobi`), jednou větou se znaménkem
-  v jednotce z nastavení. Měsíc posledního odečtu je neúplný a nepočítá se, proto se hodnota
-  mění jen jednou za měsíc. Počet měsíců (1, 3 nebo 6) jde změnit v nastavení; 12 nejde, portál
-  nabízí jen 24 měsíců.
+- **Proti loňsku – 3 měsíce** srovnává poslední úplné měsíce se stejnými měsíci o rok
+  dřív (např. `7–9/25 vs 7–9/26` v atributu `obdobi`), jednou větou se znaménkem v jednotce
+  z nastavení. Měsíc posledního odečtu je neúplný a nepočítá se, proto se hodnota mění jen
+  jednou za měsíc. Počet měsíců (1, 3 nebo 6) jde změnit v nastavení a název senzoru se podle
+  něj upraví; 12 nejde, portál nabízí jen 24 měsíců. Čísla pro automatizace jsou v atributech:
+  `zmena_procent`, `zmena_litry`, `spotreba_m3` a `loni_m3`.
 - **Proti loňsku – tento měsíc** se mění každý den: spotřeba od 1. dne měsíce do posledního
   úplného dne proti týmž dnům loni (např. `1.–27. 10. 25 vs 1.–27. 10. 26`). Počítá se ze
   statistiky spotřeby, takže potřebuje staženou historii. Prvních pár dní v měsíci hodně kolísá.
-- Obě srovnání jsou bez dat za loňský rok `unknown`. Stejná čísla zvlášť (procenta, objem,
-  období) jsou v Diagnostice pro grafy a automatizace.
+- Obě srovnání jsou bez dat za loňský rok `unknown`.
 - Čas z portálu je místní. *Poslední odečet* je časové razítko, jeho tvar určuje tvůj profil.
 
 ### Ovládací prvky
 
-- **Aktualizovat:** stáhne všechna data hned (i když se odečet nezměnil), nejvýš jednou za minutu.
+- **Aktualizovat:** stáhne všechna data hned (i když se odečet nezměnil), nejvýš jednou za minutu,
+  a přepočítá ztráty podružných vodoměrů.
 - **Stáhnout historii:** znovu načte celou historii do statistik, nejdřív za den (viz níže).
 
 ### Diagnostika
 
 | Entita | Stav | Atributy |
 |---|---|---|
-| `00–06 h`, `06–12 h`, `12–18 h`, `18–24 h` | `65 l`, `282 l`, `270 l`, `258 l` | `den`, `prumer_l`, `dnu_v_prumeru`, `podil_dne_procent` |
-| Den spotřeby | `28. 9. 2026` | — |
+| Poslední den | `28. 9. 2026` | — |
+| Poslední den `00–06 h`, `06–12 h`, `12–18 h`, `18–24 h` | `65 l`, `282 l`, `270 l`, `258 l` | `den`, `prumer_l`, `dnu_v_prumeru`, `podil_dne_procent` |
 | Poslední kontrola portálu | `30.09.2026 14:05` | `cas`, `posledni_pokus_uspesny`, `posledni_stazeni_dat`, `interval_kontroly_hodin` |
-| Stav historie | `stahuji z portálu (38/53 měsíců)` | `postup`, `postup_procent`, `od`, `do`, `zaznamu`, `poznamka` |
-| Změna oproti loňsku v % | `68 %` | `obdobi`, `spotreba_m3`, `loni_m3`, `rozdil_m3` |
-| Změna oproti loňsku v objemu | `27 000 l` (`27 m³`) | `obdobi`, `spotreba_m3`, `loni_m3`, `zmena_procent` |
-| Změna oproti loňsku za období | `6–8/25 vs 6–8/26` | — |
+| Stav historie | `hotovo` | `dokonceno`, `zapsano_do`, `postup`, `postup_procent`, `od`, `do`, `zaznamu`, `poznamka` |
 
 **Části dne** ukazují litry v šestihodinovém kroku za poslední úplný den. `prumer_l` je průměr
 téže části dne z posledních až 30 úplných dnů (noc se srovnává jen s dřívějšími nocemi), takže
 vidíš, jestli je den neobvyklý. Šestihodinový krok je hrubý a **nepozná malý stálý únik** od
 jedné sprchy nebo pár spláchnutí. *Poslední kontrola portálu* zůstává dostupná i po
 neúspěšném stažení, právě tehdy je vidět, že poslední pokus selhal.
+
+## Podružné vodoměry a ztráty
+
+Pro domy, kde za hlavním vodoměrem VHS jsou další vodoměry (společné pro část domu, bytové).
+Integrace k nim ukládá odečty a počítá, jestli voda, kterou naměřil vodoměr, odpovídá součtu
+vodoměrů pod ním.
+
+**Přidání:** **Zařízení a služby → VHS Benešov → ⋮ → Přidat podružný vodoměr**. Zadáš:
+
+- **Název** (např. *Společný 1. patro*, *Byt 2*),
+- **pod kterým vodoměrem je**: hlavní, nebo jiný podružný, takže jde postavit celý strom
+  (hlavní → společný → byty),
+- **odkud bere stav**: *ručně nebo přes API*, nebo *z jiné entity* (např. pulzní čidlo na ESP);
+  entitu a **posun** v litrech (když neukazuje přesně číslo z číselníku) vybereš v dalším kroku,
+- nepovinně **první odečet** (v jednotce odečtů) s **datem a časem** (např. z fotky číselníku),
+- nepovinně **sériové číslo** vodoměru (ukáže se u zařízení).
+
+Každý podružný vodoměr je samostatné zařízení pod hlavním vodoměrem. Úprava i smazání jsou
+u něj v nabídce ⋮. Zařízení má:
+
+| Entita | Druh | Co dělá |
+|---|---|---|
+| Stav vodoměru | senzor | stav z posledního odečtu (v jednotce odečtů); atributy `cas_odectu`, `zdroj`, `pocet_odectu` |
+| Čas posledního odečtu | senzor | kdy byl vodoměr naposledy odečten |
+| Nový odečet | políčko | sem napíšeš nový stav, po zápisu se vyprázdní |
+| Datum odečtu | políčko | jen pro odečet zapisovaný zpětně; prázdné = dnes |
+| Čas odečtu | políčko | jen pro odečet zapisovaný zpětně; prázdné (i datum) = teď |
+| Zapsat odečet | tlačítko | uloží odečet a obě políčka vyprázdní |
+
+**Graf:** *Stav vodoměru* má dlouhodobou statistiku podle **času odečtu**, ne času zápisu, takže
+zpětně zadaný odečet (např. z fotky) je v grafu historie na správném místě, po hodinách. Mezi
+odečty graf drží poslední známý stav.
+
+Hlavní vodoměr má totéž pod názvy *Ruční odečet – stav*, *Ruční odečet – čas*, *Nový ruční
+odečet*, *Datum ručního odečtu*, *Čas ručního odečtu* a *Zapsat ruční odečet*.
+
+**Zadání odečtu** v jednotce odečtů: v litrech je číselník `41,681 m³` = `41681`, v m³ se
+píše `41,681`. Desetinná čárka nebo tečka podle jazyka telefonu či prohlížeče.
+
+- **Ručně:** do *Nový odečet* napíšeš číslo z číselníku a stiskneš **Zapsat odečet**.
+- **Ručně se zpětným časem** (např. z fotky): navíc vyplň **Datum odečtu** a **Čas odečtu**
+  (samotný čas platí pro dnešek, samotné datum nestačí). Vyplněná políčka bez zápisu se po
+  15 minutách vymažou, aby rozepsaný odečet nezůstal viset.
+- **Přes API, automatizaci nebo skript:** akce `vhs_benesov.record_reading` na políčko *Nový
+  odečet* zapíše odečet hned, s volitelným **časem odečtu**, třeba kdy vznikla fotka číselníku:
+
+  ```bash
+  curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"entity_id": "number.byt_2_novy_odecet", "value": 45205, "time": "2026-12-02 22:40"}' http://homeassistant.local:8123/api/services/vhs_benesov/record_reading
+  ```
+
+- **Z jiné entity:** stav se vezme sám vždy, když zadáš odečet jiného vodoměru (u odečtu se
+  zpětným časem z historie entity).
+- Nový odečet téhož vodoměru do 30 minut od předchozího ho nahradí (oprava překlepu).
+  Výjimkou je výměna vodoměru: když stav klesne pod 90 % předchozího, zůstanou oba odečty.
+- `vhs_benesov.delete_reading` smaže odečet z daného času (do minuty), bez času poslední;
+  když tam žádný není, ohlásí chybu. Spolu s ním zmizí i odečet z entity, který se k němu
+  automaticky doplnil.
+- Malý pokles stavu (nepřesně přečtený odečet) se v grafu nebere jako výměna vodoměru.
+
+**Kola a ztráty:** odečty, mezi kterými neuplyne víc než hodina, tvoří jedno *kolo* (jedno
+obejití vodoměrů). Každý vodoměr, pod kterým jsou další, má senzor **Ztráta** v litrech:
+
+```
+ztráta = přírůstek vodoměru − součet přírůstků vodoměrů pod ním   (mezi posledními dvěma koly)
+```
+
+Odečet vyšší o víc než 100 m³ než předchozí integrace odmítne: skoro jistě chybí desetinná
+čárka nebo přebývá nula. Velký pokles projde, to je výměna vodoměru.
+
+**Pozor na kolečka číselníku:** poslední kubíkové kolečko se přetáčí už ve chvíli, kdy ručička
+×0,1 jde přes 9. Když je ručička ×0,1 na 9 a kolečko napůl nebo už na novém čísle, platí nižší
+kubík (např. kolečko 4474, ručičky 925 → `4473,925`).
+
+Kladná ztráta znamená, že vodoměry pod ním naměřily méně (únik, podměřování starých vodoměrů,
+odběr bez vodoměru). Do výpočtu jdou jen kola, ve kterých mají odečet všechny vodoměry skupiny.
+Když stav některého klesne (výměna vodoměru), období se přeskočí.
+
+| Atribut | Význam |
+|---|---|
+| `od`, `do` | kola, mezi kterými se počítalo |
+| `procent` | ztráta v % z přírůstku nadřazeného vodoměru |
+| `nadrazeny_l`, `podruzne_l` | přírůstek nadřazeného a součet podružných |
+| `cas_odectu`, `nadrazeny_stav_l` | čas posledního kola a stav nadřazeného v tu chvíli (u hlavního z portálu odhad, rozsah v `nadrazeny_stav_rozsah_l`) |
+| `nadmerek_l` | jen při záporné ztrátě: o kolik podružné naměřily víc (kladně) |
+| `rozsah_l` | nejmenší a největší možná ztráta (jen hlavní vodoměr z portálu) |
+| `ceka_na_portal` | novější kolo čeká, až portál zveřejní data za jeho čas |
+
+Vedle ztráty má každý nadřazený vodoměr senzor **Stav v posledním kole**: stav v čase
+posledního kola (u hlavního z portálu odhad, rozsah v atributu `rozsah_l`), v jednotce
+odečtů, pro nákres vedle odečtů podružných ze stejné chvíle.
+| `celkem_l`, `celkem_procent`, `celkem_od` | součet všech období |
+| `obdobi` | posledních 10 období (`od`, `do`, `ztrata_l`, `procent`) |
+| `podruzne` | názvy vodoměrů pod ním |
+
+**Hlavní vodoměr z portálu** (výchozí) nezná přesný stav v čase kola: portál dává spotřebu po
+šesti hodinách a se zpožděním 8–25 h. Ztráta za hlavním vodoměrem se proto dopočítá, až portál
+data zveřejní (do té doby `ceka_na_portal`), a je to odhad s rozsahem `rozsah_l`. Když v kole
+zadáš i ruční odečet hlavního vodoměru (fotka číselníku), použije se ten a ztráta je přesná.
+Volba **Zdroj hlavního vodoměru: ručně** bere jen ruční odečty. Ztráty ve větvích (společný
+proti bytům) jsou přesné hned.
+
+### Fakturační období
+
+V nastavení integrace zadáš **začátek fakturačního období** (datum odečtu z poslední faktury),
+jak často VHS fakturuje (měsíčně, čtvrtletně, pololetně, ročně) a volitelně **cenu vody**
+(vodné + stočné za m³ s DPH). Další období se dopočítají sama. Pak přibudou senzory:
+
+| Senzor | Kde | Co ukazuje |
+|---|---|---|
+| **Spotřeba – fakturační období** | každý vodoměr | spotřeba od začátku období (l) |
+| **Ztráta – fakturační období** | vodoměr s podružnými | součet ztrát od začátku období (l) |
+
+Atributy: `obdobi_od`, `obdobi_do` (poslední den období), `od` a `do` (odkdy a dokdy jsou data),
+`presny_zacatek`, `cena_kc` (a `cena` jako text „1 250 Kč“), `odhad_l`, `odhad_kc` a `odhad_cena` (odhad za celé období podle dosavadního
+tempa, od tří dnů dat); u ztráty i `nadrazeny_l`, `podruzne_l`, `procent`, `nadmerek_l`.
+
+Stav na začátku období se dopočítá z odečtů kolem něj (lineárně), u hlavního vodoměru
+z portálu je přesný (půlnoc je hranice šestihodinového úseku). Když před začátkem žádný odečet
+není, počítá se od prvního odečtu v období (`presny_zacatek: false`). Když takový kus chybí
+jen jednomu podružnému ve skupině (třeba po výměně vodoměru), dopočítá se mu ze společného:
+přírůstek společného minus ostatní podružné za ten úsek (`dopocteno_l`). Součet podružných
+a ztráty pak sedí se společným vodoměrem. Když jsou spotřeby nadřazeného i všech jeho
+podružných známé od začátku období, ztráta je přesně jejich rozdíl; jinak je to součet ztrát
+mezi koly odečtů. Hlavní vodoměr z portálu se počítá do tvého ručního odečtu, když je novější
+než data z portálu, aby končil ve stejném čase jako podružné.
+
+VHS fakturuje rozdíl celých m³ a nevyfakturovaný zlomek přechází do dalšího období. Hlavní
+vodoměr proto počítá za období stejně: od stavu na začátku období zaokrouhleného dolů na celé
+m³ (1 229,6 → 1 229). Voda od celého m³ do začátku období (atribut `pred_zacatkem_l`) spadne
+i do ztráty hlavního, aby spotřeba hlavního = společné + ztráta. Senzor ztráty ji rozepíše
+na `ztrata_v_obdobi_l` (rozdíl za stejný úsek jako podružné) a `posunuty_zacatek_l`. VHS fakturuje podle
+svého odečtu, který nemusí být přesně o půlnoci zadaného dne, takže proti faktuře může být
+malý rozdíl.
+
+### Schéma vodoměrů na dashboard
+
+Ukázka pro dům s hlavním vodoměrem, dvěma společnými a čtyřmi byty: [`docs/dashboard/schema.svg`](docs/dashboard/schema.svg)
+(obrázek) a [`docs/dashboard/karta.yaml`](docs/dashboard/karta.yaml) (karta *Picture elements*).
+Obrázek zkopíruj do `/config/www/voda/schema.svg`, kartu vlož přes *Upravit dashboard → Přidat
+kartu → Ruční* a v ní nahraď ID entit svými (`12345_xx_0000001` je číslo měřidla, `byt_1` atd.
+názvy podružných vodoměrů). Jiné názvy bytů přepíšeš přímo v textech SVG.
 
 ## Zpoždění dat
 
@@ -184,8 +334,8 @@ Integrace vede **vlastní statistiku spotřeby** `vhs_benesov:<měřidlo>_consum
   zveřejnění zbytku se správně dopíše. Opakované zapsání týchž dat nic nezmění. Na přelomu měsíce
   se předchozí měsíc dotáhne z portálu jen jednou, dokud nejsou jeho poslední kroky úplné.
 - **Průběh** je vidět v upozornění (zvoneček) a ve **Stavu historie**: `stahuji z portálu
-  (38/53 měsíců)`, `zapisuji do statistik`, nakonec `hotovo (04.10.2026 09:12)` s datem a časem, kdy
-  historie naposled doběhla, nebo `chyba`. Atributy: `statistika` (její ID), `zapsano_do`
+  (38/53 měsíců)`, `zapisuji do statistik`, nakonec `hotovo`, nebo `chyba`. Kdy celé stažení naposled
+  doběhlo, ukazuje atribut `dokonceno`. Atributy: `statistika` (její ID), `zapsano_do`
   (poslední zapsaná hodina), `dokonceno`, `od`, `do`, `zaznamu`. Stav zůstane i po restartu.
 - Nejjemnější data portálu jsou po **6 hodinách**. Hodinové statistiky se dopočítají, takže
   **den, týden, měsíc i rok jsou přesné**, jen rozlišení v rámci šesti hodin je odhad.

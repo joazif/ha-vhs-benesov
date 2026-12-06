@@ -2,24 +2,66 @@
 
 from __future__ import annotations
 
+import voluptuous as vol
+
+from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform, UnitOfVolume
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import service
+from homeassistant.helpers.typing import ConfigType
 
 from .api import MeterData, VhsBenesovClient
 from .const import (
+    CONF_READING_UNITS,
     CONF_UNITS,
+    DATA_READING_UNITS_APPLIED,
     DATA_UNITS_APPLIED,
+    DEFAULT_READING_UNITS,
     DEFAULT_UNITS,
     DOMAIN,
 )
 from .coordinator import VhsBenesovCoordinator
 from .importer import HistoryImporter
+from .submeters import SubmeterManager, meters_of
 
-PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR]
+# Zařízení vznikne se senzory; políčka odečtů (number) se na něj jen připojí.
+PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.NUMBER, Platform.DATE, Platform.TIME]
 
 type VhsBenesovConfigEntry = ConfigEntry[VhsBenesovCoordinator]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# Čas odečtu bez časové zóny se bere jako místní čas Home Assistantu.
+ATTR_VALUE = "value"
+ATTR_TIME = "time"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Akce pro zápis odečtů (API, automatizace, skripty)."""
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "record_reading",
+        entity_domain=NUMBER_DOMAIN,
+        schema={
+            vol.Required(ATTR_VALUE): vol.All(vol.Coerce(float), vol.Range(min=0)),
+            vol.Optional(ATTR_TIME): cv.datetime,
+        },
+        func="async_record_reading",
+    )
+    service.async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "delete_reading",
+        entity_domain=NUMBER_DOMAIN,
+        schema={vol.Optional(ATTR_TIME): cv.datetime},
+        func="async_delete_reading",
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -> bool:
@@ -40,11 +82,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -
         _remove_retired_entities(hass, entry)
         coordinator.history = HistoryImporter(hass, entry.entry_id, coordinator)
         await coordinator.history.async_restore()
+        coordinator.submeters = SubmeterManager(hass, entry, coordinator)
+        # Hlavní zařízení dřív než entity: podružné vodoměry se pod něj řadí podle jeho ID.
+        coordinator.submeters.main_device_id = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(DOMAIN, entry.entry_id)}
+        ).id
+        await coordinator.submeters.async_load()
+        entry.async_on_unload(coordinator.submeters.async_shutdown)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     except BaseException:
         await client.async_close()
         raise
     _apply_units(hass, entry)
+    _apply_reading_units(hass, entry)
     # Listener až po úpravách identifikátoru a jednotek, ať nevyvolají znovunačtení.
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
 
@@ -52,10 +102,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -
     # ať nezdržuje start integrace ani aktualizaci dat. Po startu a po každé další
     # aktualizaci zjistí, jestli je co zapsat.
     importer = coordinator.history
+    submeters = coordinator.submeters
+
+    async def _update_series(data: MeterData, startup: bool) -> None:
+        await importer.async_on_update(data, startup=startup)
+        # Nové hodiny ve statistice můžou doplnit hodnotu hlavního vodoměru do bilance.
+        await submeters.async_recompute()
 
     def _schedule_series_update(data: MeterData, *, startup: bool = False) -> None:
         entry.async_create_background_task(
-            hass, importer.async_on_update(data, startup=startup), f"{DOMAIN}_series"
+            hass, _update_series(data, startup), f"{DOMAIN}_series"
         )
 
     # Háček, ne posluchač koordinátoru: posluchače se volají i při změně stavu importu.
@@ -71,7 +127,6 @@ VOLUME_SENSOR_KEYS = (
     "last_complete_day",
     "consumption_week",
     "consumption_month",
-    "change_vs_last_year_m3",
     "day_part_00",
     "day_part_06",
     "day_part_12",
@@ -79,10 +134,10 @@ VOLUME_SENSOR_KEYS = (
 )
 UNIT_OF_CHOICE = {"l": UnitOfVolume.LITERS, "m3": UnitOfVolume.CUBIC_METERS}
 # Počet desetinných míst podle zvolené jednotky. Bez toho by po převodu na litry zůstaly tři
-# desetinná místa z m³ ("912 027,000 l"). Stav, týden a měsíc mají v m³ tři místa, rozdíl dvě.
+# desetinná místa z m³ ("912 027,000 l"). V m³ mají všechny tři místa.
 DISPLAY_PRECISION = {
     "l": {key: 0 for key in VOLUME_SENSOR_KEYS},
-    "m3": {key: 2 if key == "change_vs_last_year_m3" else 3 for key in VOLUME_SENSOR_KEYS},
+    "m3": {key: 3 for key in VOLUME_SENSOR_KEYS},
 }
 # Zvýšit, když se změní, co integrace entitám nastavuje (jednotka, přesnost); u už
 # nastavených instalací se pak nastavení jednou obnoví.
@@ -121,10 +176,49 @@ def _apply_units(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -> None:
     )
 
 
+# Senzory stavu vodoměrů v jednotce odečtů (u každého vodoměru, resp. nadřazeného).
+READING_SENSOR_SUFFIXES = ("reading", "round_reading")
+
+
+def _apply_reading_units(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -> None:
+    """Jednotka odečtů (l / m³) senzorům stavu vodoměrů, jen při změně volby.
+
+    Senzory mají nativně litry (i statistika); m³ je jen zobrazení, převod udělá Home
+    Assistant. Nově přidané vodoměry dostanou jednotku přes doporučenou jednotku senzoru.
+    """
+    wanted = str(entry.options.get(CONF_READING_UNITS, DEFAULT_READING_UNITS)).lower()
+    if wanted not in UNIT_OF_CHOICE or entry.data.get(DATA_READING_UNITS_APPLIED) == wanted:
+        return
+    registry = er.async_get(hass)
+    for key in meters_of(entry):
+        for suffix in READING_SENSOR_SUFFIXES:
+            entity_id = registry.async_get_entity_id(
+                "sensor", DOMAIN, f"{entry.entry_id}_{key}_{suffix}"
+            )
+            if entity_id is None:
+                continue
+            record = registry.async_get(entity_id)
+            options = dict(record.options.get("sensor", {})) if record else {}
+            options["unit_of_measurement"] = UNIT_OF_CHOICE[wanted]
+            options["display_precision"] = 3 if wanted == "m3" else 0
+            registry.async_update_entity_options(entity_id, "sensor", options)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, DATA_READING_UNITS_APPLIED: wanted}
+    )
+
+
 # Senzory, které už integrace nemá. "Dnes" bylo většinu dne prázdné a "včera" ukazovalo
 # neúplný den, obojí nahradila "Spotřeba poslední úplný den". "Data za den" ukazovalo totéž
-# co "Den spotřeby" (dřív "Poslední úplný den").
-RETIRED_SENSORS = ("consumption_today", "consumption_yesterday", "parts_day_date")
+# co "Den spotřeby" (dřív "Poslední úplný den"). Tři senzory "Změna oproti loňsku …" opakovaly
+# po částech senzor "Proti loňsku", jejich hodnoty jsou teď v jeho atributech.
+RETIRED_SENSORS = (
+    "consumption_today",
+    "consumption_yesterday",
+    "parts_day_date",
+    "change_vs_last_year",
+    "change_vs_last_year_m3",
+    "compare_period",
+)
 
 
 def _remove_retired_entities(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -> None:
@@ -189,5 +283,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: VhsBenesovConfigEntry) 
     from homeassistant.helpers.storage import Store
 
     from .importer import STORE_VERSION
+    from .submeters import STORE_VERSION as READINGS_VERSION
 
     await Store(hass, STORE_VERSION, f"{DOMAIN}.history.{entry.entry_id}").async_remove()
+    await Store(hass, READINGS_VERSION, f"{DOMAIN}.readings.{entry.entry_id}").async_remove()

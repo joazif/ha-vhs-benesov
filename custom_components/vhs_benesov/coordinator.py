@@ -69,6 +69,8 @@ class VhsBenesovCoordinator(DataUpdateCoordinator[MeterData]):
         self._auth_failures = 0
         # Doplní se v async_setup_entry; None dokud import historie neexistuje.
         self.history = None
+        # Odečty a bilance podružných vodoměrů; doplní se v async_setup_entry.
+        self.submeters = None
 
     async def async_refresh_full(self) -> None:
         """Stáhnout vše hned, bez ohledu na to, jestli se odečet změnil (tlačítko)."""

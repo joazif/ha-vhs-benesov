@@ -1,0 +1,30 @@
+record_reading:
+  target:
+    entity:
+      integration: vhs_benesov
+      domain: number
+  fields:
+    value:
+      required: true
+      example: 45205
+      selector:
+        number:
+          min: 0
+          step: 1
+          mode: box
+          unit_of_measurement: l
+    time:
+      required: false
+      selector:
+        datetime:
+
+delete_reading:
+  target:
+    entity:
+      integration: vhs_benesov
+      domain: number
+  fields:
+    time:
+      required: false
+      selector:
+        datetime:

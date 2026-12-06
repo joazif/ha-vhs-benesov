@@ -1,5 +1,52 @@
 # Změny
 
+## Nevydáno
+
+### Přidáno
+- Ukázkové **schéma vodoměrů** na dashboard: obrázek a karta v `docs/dashboard`.
+- **Podružné vodoměry a ztráty.** Vodoměry v domě za hlavním vodoměrem se přidávají jako
+  podúrovně integrace (*Přidat podružný vodoměr*), i jako strom: hlavní → společný → byty.
+  Každý vodoměr má senzory **Stav vodoměru** (l) a **Čas posledního odečtu**, políčka
+  **Nový odečet**, **Datum odečtu** a **Čas odečtu** (pro zpětný odečet, např. z fotky) a tlačítko **Zapsat
+  odečet**. Odečty se zadávají v litrech ručně, akcí `vhs_benesov.record_reading` (API,
+  automatizace, i se zpětným časem odečtu), nebo se berou z jiné entity s posunem (např. ESP).
+- **Stav vodoměru** má dlouhodobou statistiku podle času odečtu, takže zpětné odečty jsou
+  v grafu historie na správném místě.
+- Senzor **Ztráta** u každého vodoměru, pod kterým jsou další: kolik vody chybí mezi posledními
+  dvěma koly odečtů, v litrech a v %, s historií posledních období. Atributy `cas_odectu`
+  a `nadrazeny_stav_l` ukazují stav nadřazeného vodoměru v čase posledního kola, `nadmerek_l`
+  o kolik podružné naměřily víc, když je ztráta záporná.
+  Tlačítko **Aktualizovat** ztráty také přepočítá. Senzor **Stav v posledním kole** ukazuje
+  stav nadřazeného vodoměru v čase posledního kola.
+- Volba **Jednotka odečtů**: odečty se zadávají v litrech, nebo v m³ jako na číselníku
+  (`4473,925`). Odečet o víc než 100 m³ vyšší než předchozí se odmítne (chybějící čárka).
+- **Fakturační období** v nastavení: začátek (datum odečtu z faktury), délka (měsíčně až
+  ročně) a volitelně cena vody za m³. Každý vodoměr má senzor **Spotřeba – fakturační
+  období** (s odhadem za celé období a částkou v Kč), vodoměry s podružnými i **Ztrátu –
+  fakturační období**. Podružnému, kterému chybí začátek období (výměna vodoměru), se
+  chybějící kus dopočítá ze společného vodoměru, aby součet seděl. Ztráta je rozdíl
+  spotřeb nadřazeného a podružných a hlavní vodoměr končí novějším ručním odečtem, takže
+  čísla za období do sebe zapadají. Hlavní vodoměr počítá za období jako
+  faktura VHS, od celého m³.
+- Hlavní vodoměr bere stav pro bilanci z portálu (dopočítá se po zveřejnění dat, s rozsahem),
+  nebo jen z ručních odečtů; volba v nastavení. Ruční odečet v kole má přednost vždy.
+
+### Změněno
+- Přehlednější senzory. Názvy spotřeb mají jednotný tvar a řadí se den, týden, měsíc:
+  **Spotřeba – poslední den / tento týden / v tomto měsíci**.
+- **Proti loňsku – poslední měsíce** se jmenuje podle nastavení, např. **Proti loňsku – 3 měsíce**.
+  Nové atributy `zmena_procent`, `zmena_litry`, `spotreba_m3` a `loni_m3`.
+- Diagnostika: datum se jmenuje **Poslední den** a části dne **Poslední den 00–06 h** atd., takže
+  je vidět, ke kterému dni patří, a řadí se pod sebe.
+- **Stav historie** ukazuje jen `hotovo`. Čas posledního celého stažení je v atributu
+  `dokonceno` (staré datum v textu vypadalo, jako by se statistika nedoplňovala).
+- ID entit se nemění.
+
+### Odstraněno
+- Senzory **Změna oproti loňsku v % / v objemu / za období**. Opakovaly senzor Proti loňsku,
+  jejich hodnoty jsou teď v jeho atributech. Z registru se po aktualizaci smažou; pokud je
+  máš na dashboardu nebo v automatizaci, nahraď je atributy senzoru Proti loňsku.
+
 ## 0.1.9
 
 ### Změněno

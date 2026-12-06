@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Přihlášení do dálkových odečtů VHS Benešov",
-        "description": "Zadejte stejné údaje, kterými se hlásíte na portálu dálkových odečtů.",
+        "description": "Zadej stejné údaje, kterými se hlásíš na portálu dálkových odečtů.",
         "data": {
           "username": "Login",
           "password": "Heslo",
@@ -11,13 +11,13 @@
           "units": "Jednotky objemu"
         },
         "data_description": {
-          "import_history": "Po přidání jednorázově stáhne z portálu celou dostupnou historii spotřeby a zapíše ji do grafů, aby byl vidět vývoj v čase. Trvá to několik minut a běží na pozadí.",
-          "units": "Litry nebo m³ pro stav vodoměru a spotřeby. Jde změnit později v nastavení integrace."
+          "import_history": "Jednorázově stáhne z portálu celou historii spotřeby do grafů. Běží pár minut na pozadí.",
+          "units": "Pro stav vodoměru a spotřebu. Jde změnit později v nastavení."
         }
       },
       "reauth_confirm": {
         "title": "Nové heslo",
-        "description": "Heslo pro {login} přestalo platit. Zadejte aktuální.",
+        "description": "Heslo pro {login} přestalo platit. Zadej nové.",
         "data": {
           "password": "Heslo"
         }
@@ -30,7 +30,7 @@
     "abort": {
       "already_configured": "Toto měřidlo už je nastavené.",
       "reauth_successful": "Heslo bylo aktualizováno.",
-      "wrong_account": "Přihlášení patří k jinému odběrnému místu, než je nastavené. Přidej ho jako novou službu."
+      "wrong_account": "Přihlášení patří k jinému odběrnému místu. Přidej ho jako novou službu."
     }
   },
   "options": {
@@ -38,12 +38,22 @@
       "init": {
         "title": "Nastavení",
         "data": {
-          "compare_months": "Za kolik měsíců srovnávat s loňskem",
-          "units": "Jednotky objemu"
+          "compare_months": "Kolik měsíců srovnávat s loňskem",
+          "units": "Jednotky objemu",
+          "main_source": "Hlavní vodoměr v bilanci",
+          "reading_units": "Jednotka odečtů",
+          "billing_start": "Začátek fakturačního období, nepovinné",
+          "billing_months": "Fakturační období",
+          "price": "Cena vody, nepovinné"
         },
         "data_description": {
-          "compare_months": "Spotřeba posledních úplných měsíců proti stejným měsícům o rok dřív (senzory Změna oproti loňsku).",
-          "units": "Jednotka zobrazení pro stav vodoměru a spotřeby. Nastaví se všem senzorům s vodou; u jednotlivé entity ji jde změnit i v jejím nastavení."
+          "compare_months": "Poslední úplné měsíce proti stejným měsícům loni (senzor Proti loňsku).",
+          "units": "Pro stav vodoměru, spotřebu a ztráty. U jednotlivé entity jde změnit v jejím nastavení.",
+          "main_source": "Portál: dálkový odečet, zpožděný o 8–25 h, ztráta vyjde jako rozsah. Ručně: jen odečty zadané u hlavního vodoměru. Ruční odečet v kole má vždy přednost.",
+          "reading_units": "Pro Nový odečet a senzory Stav vodoměru. m³ jako na číselníku, s čárkou: 4473,925. Spotřeba a ztráty se řídí Jednotkami objemu.",
+          "billing_start": "Datum posledního odečtu z faktury. Další období se dopočítají samy. Bez data se období nesleduje.",
+          "billing_months": "Jak často VHS fakturuje.",
+          "price": "Vodné + stočné za m³ s DPH, podle ceníku VHS. Senzory pak ukazují i částku v Kč."
         }
       }
     }
@@ -54,7 +64,7 @@
         "name": "Aktuální stav vodoměru"
       },
       "consumption_month": {
-        "name": "Spotřeba v tomto měsíci"
+        "name": "Spotřeba – v tomto měsíci"
       },
       "last_reading": {
         "name": "Poslední odečet"
@@ -63,43 +73,58 @@
         "name": "Poslední kontrola portálu"
       },
       "consumption_week": {
-        "name": "Spotřeba tento týden"
+        "name": "Spotřeba – tento týden"
       },
       "day_part_00": {
-        "name": "00–06 h"
+        "name": "Poslední den 00–06 h"
       },
       "day_part_06": {
-        "name": "06–12 h"
+        "name": "Poslední den 06–12 h"
       },
       "day_part_12": {
-        "name": "12–18 h"
+        "name": "Poslední den 12–18 h"
       },
       "day_part_18": {
-        "name": "18–24 h"
+        "name": "Poslední den 18–24 h"
       },
       "history_status": {
         "name": "Stav historie"
       },
       "last_complete_day": {
-        "name": "Spotřeba poslední úplný den"
+        "name": "Spotřeba – poslední den"
       },
       "last_complete_day_date": {
-        "name": "Den spotřeby"
-      },
-      "change_vs_last_year": {
-        "name": "Změna oproti loňsku v %"
-      },
-      "change_vs_last_year_m3": {
-        "name": "Změna oproti loňsku v objemu"
-      },
-      "compare_period": {
-        "name": "Změna oproti loňsku za období"
+        "name": "Poslední den"
       },
       "compare_summary": {
-        "name": "Proti loňsku – poslední měsíce"
+        "name": "Proti loňsku – {months}"
       },
       "month_vs_last_year": {
         "name": "Proti loňsku – tento měsíc"
+      },
+      "loss": {
+        "name": "Ztráta"
+      },
+      "reading": {
+        "name": "Stav vodoměru"
+      },
+      "last_reading_time": {
+        "name": "Čas posledního odečtu"
+      },
+      "main_reading": {
+        "name": "Ruční odečet – stav"
+      },
+      "main_last_reading_time": {
+        "name": "Ruční odečet – čas"
+      },
+      "round_reading": {
+        "name": "Stav v posledním kole"
+      },
+      "billing_usage": {
+        "name": "Spotřeba – fakturační období"
+      },
+      "billing_loss": {
+        "name": "Ztráta – fakturační období"
       }
     },
     "button": {
@@ -108,6 +133,36 @@
       },
       "refresh_history": {
         "name": "Stáhnout historii"
+      },
+      "commit_reading": {
+        "name": "Zapsat odečet"
+      },
+      "main_commit_reading": {
+        "name": "Zapsat ruční odečet"
+      }
+    },
+    "number": {
+      "new_reading": {
+        "name": "Nový odečet"
+      },
+      "main_new_reading": {
+        "name": "Nový ruční odečet"
+      }
+    },
+    "date": {
+      "reading_date": {
+        "name": "Datum odečtu"
+      },
+      "main_reading_date": {
+        "name": "Datum ručního odečtu"
+      }
+    },
+    "time": {
+      "reading_time": {
+        "name": "Čas odečtu"
+      },
+      "main_reading_time": {
+        "name": "Čas ručního odečtu"
       }
     }
   },
@@ -123,6 +178,138 @@
       "options": {
         "l": "Litry (l)",
         "m3": "Metry krychlové (m³)"
+      }
+    },
+    "main_source": {
+      "options": {
+        "portal": "Portál VHS",
+        "manual": "Ručně"
+      }
+    },
+    "source": {
+      "options": {
+        "manual": "Ručně nebo přes API",
+        "entity": "Z jiné entity (např. ESP)"
+      }
+    },
+    "billing_months": {
+      "options": {
+        "1": "Měsíčně",
+        "3": "Čtvrtletně",
+        "6": "Pololetně",
+        "12": "Ročně"
+      }
+    }
+  },
+  "config_subentries": {
+    "submeter": {
+      "entry_type": "Podružný vodoměr",
+      "initiate_flow": {
+        "user": "Přidat podružný vodoměr",
+        "reconfigure": "Upravit podružný vodoměr"
+      },
+      "step": {
+        "user": {
+          "title": "Podružný vodoměr",
+          "data": {
+            "name": "Název",
+            "parent": "Pod kterým vodoměrem je",
+            "source": "Odkud bere stav",
+            "initial_value": "Odečet, nepovinné",
+            "initial_date": "Datum odečtu, nepovinné",
+            "initial_time": "Čas odečtu, nepovinné",
+            "serial": "Sériové číslo vodoměru, nepovinné"
+          },
+          "data_description": {
+            "parent": "Vodoměr, ze kterého sem teče voda. Ztráta se počítá u něj.",
+            "source": "Ručně: odečty zadáš u zařízení vodoměru (Nový odečet, Zapsat odečet) nebo akcí vhs_benesov.record_reading. Z jiné entity: stav z čidla (např. pulzní ESP), vybereš ho v dalším kroku.",
+            "initial_value": "Stav z číselníku v jednotce u pole, např. 4473,925 m³. Další odečty zadáš u zařízení.",
+            "initial_date": "Např. den, kdy vznikla fotka. Bez data a času platí teď.",
+            "initial_time": "Např. 17:51. K datu je povinný.",
+            "serial": "Výrobní číslo z číselníku; ukáže se u zařízení."
+          }
+        },
+        "reconfigure": {
+          "title": "Podružný vodoměr",
+          "data": {
+            "name": "Název",
+            "parent": "Pod kterým vodoměrem je",
+            "source": "Odkud bere stav",
+            "serial": "Sériové číslo vodoměru, nepovinné"
+          },
+          "data_description": {
+            "parent": "Vodoměr, ze kterého sem teče voda. Ztráta se počítá u něj.",
+            "source": "Ručně: odečty zadáš u zařízení vodoměru (Nový odečet, Zapsat odečet) nebo akcí vhs_benesov.record_reading. Z jiné entity: stav z čidla (např. pulzní ESP), vybereš ho v dalším kroku.",
+            "serial": "Výrobní číslo z číselníku; ukáže se u zařízení."
+          }
+        },
+        "entity": {
+          "title": "Entita se stavem",
+          "data": {
+            "source_entity": "Entita se stavem",
+            "offset_l": "Posun proti číselníku (l)"
+          },
+          "data_description": {
+            "source_entity": "Senzor s objemem vody; l i m³ se převedou samy.",
+            "offset_l": "Přičte se ke stavu entity, aby seděl s číselníkem (např. −55)."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Zadej název.",
+        "time_in_future": "Čas odečtu je v budoucnosti.",
+        "invalid_time": "Neplatný čas.",
+        "value_required": "K času zadej i stav.",
+        "time_required": "K datu vyplň i čas."
+      },
+      "abort": {
+        "reconfigure_successful": "Uloženo."
+      }
+    }
+  },
+  "exceptions": {
+    "reading_in_future": {
+      "message": "Čas odečtu je v budoucnosti."
+    },
+    "negative_reading": {
+      "message": "Stav vodoměru nemůže být záporný."
+    },
+    "no_pending_value": {
+      "message": "Nejdřív vyplň Nový odečet."
+    },
+    "reading_not_found": {
+      "message": "V tomto čase (± minuta) žádný odečet není."
+    },
+    "time_required": {
+      "message": "K datu odečtu vyplň i čas."
+    },
+    "reading_jump": {
+      "message": "Odečet je o {jump} m³ vyšší než předchozí. Nechybí desetinná čárka? Pokud sedí, smaž nejdřív předchozí odečet."
+    }
+  },
+  "services": {
+    "record_reading": {
+      "name": "Zapsat odečet",
+      "description": "Zapíše stav vodoměru z číselníku v litrech, volitelně s časem odečtu. Cílem je políčko Nový odečet vodoměru.",
+      "fields": {
+        "value": {
+          "name": "Stav (l)",
+          "description": "Číslo z číselníku v litrech, např. 45205 (číselník 45,205 m³)."
+        },
+        "time": {
+          "name": "Čas odečtu",
+          "description": "Kdy byl vodoměr odečten (např. kdy vznikla fotka). Bez času platí teď."
+        }
+      }
+    },
+    "delete_reading": {
+      "name": "Smazat odečet",
+      "description": "Smaže odečet z daného času (s přesností na minutu), bez času poslední.",
+      "fields": {
+        "time": {
+          "name": "Čas odečtu",
+          "description": "Čas odečtu, který se má smazat."
+        }
       }
     }
   }
