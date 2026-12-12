@@ -4,27 +4,26 @@ grid_options:
   columns: full
 elements:
 - type: state-label
-  entity: sensor.12345_xx_0000001_stav_v_poslednim_kole
+  entity: sensor.12345_xx_0000001_stav_pro_vypocty
   tap_action:
     action: more-info
   style:
     white-space: nowrap
     font-weight: '400'
     color: '#b4b2a9'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 50%
     top: 12.7%
-  attribute: cas_odectu
-  prefix: 'odečet '
+  attribute: popis
 - type: state-label
-  entity: sensor.12345_xx_0000001_stav_v_poslednim_kole
+  entity: sensor.12345_xx_0000001_stav_pro_vypocty
   tap_action:
     action: more-info
   style:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 50%
     top: 16.3%
 - type: state-label
@@ -35,7 +34,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 50%
     top: 21.8%
   prefix: 'za období '
@@ -47,7 +46,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(10px, 1.3vw, 18px)
+    font-size: clamp(8.1px, 1.3vw, 18px)
     left: 74%
     top: 12.7%
 - type: state-icon
@@ -63,7 +62,7 @@ elements:
     left: 87.5%
     top: 12.7%
     color: '#ffffff'
-    --mdc-icon-size: clamp(18px, 2.4vw, 32px)
+    --mdc-icon-size: clamp(14.9px, 2.4vw, 32px)
 - type: state-label
   entity: sensor.12345_xx_0000001_stav_vodomeru
   attribute: cas_stavu
@@ -74,8 +73,8 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#b4b2a9'
-    font-size: clamp(9px, 1vw, 14px)
-    left: 78.5%
+    font-size: clamp(6.2px, 1vw, 14px)
+    left: 77%
     top: 19.0%
 - type: state-label
   entity: sensor.12345_xx_0000001_spotreba_fakturacni_obdobi
@@ -85,7 +84,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(10px, 1.3vw, 18px)
+    font-size: clamp(8.1px, 1.3vw, 18px)
     left: 21.5%
     top: 10.5%
   attribute: obdobi_od
@@ -98,7 +97,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(10px, 1.3vw, 18px)
+    font-size: clamp(8.1px, 1.3vw, 18px)
     left: 21.5%
     top: 13.8%
   attribute: obdobi_do
@@ -111,7 +110,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 21.5%
     top: 18.3%
   attribute: cena
@@ -124,7 +123,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#e6c57a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 21.5%
     top: 21.4%
   attribute: odhad_cena
@@ -137,7 +136,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 25%
     top: 52.4%
 - type: state-label
@@ -148,7 +147,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 25%
     top: 58.0%
   prefix: 'za období '
@@ -160,7 +159,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 25%
     top: 61.0%
   attribute: cena
@@ -179,7 +178,7 @@ elements:
       white-space: nowrap
       font-weight: '500'
       color: '#f0997b'
-      font-size: clamp(10px, 1.15vw, 16px)
+      font-size: clamp(7.1px, 1.15vw, 16px)
       left: 25%
       top: 63.7%
     prefix: 'ztráta '
@@ -197,7 +196,7 @@ elements:
       white-space: nowrap
       font-weight: '500'
       color: '#9fe1cb'
-      font-size: clamp(10px, 1.15vw, 16px)
+      font-size: clamp(7.1px, 1.15vw, 16px)
       left: 25%
       top: 63.7%
     prefix: nadměrek +
@@ -211,7 +210,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 75%
     top: 52.4%
 - type: state-label
@@ -222,7 +221,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 75%
     top: 58.0%
   prefix: 'za období '
@@ -234,7 +233,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 75%
     top: 61.0%
   attribute: cena
@@ -253,7 +252,7 @@ elements:
       white-space: nowrap
       font-weight: '500'
       color: '#f0997b'
-      font-size: clamp(10px, 1.15vw, 16px)
+      font-size: clamp(7.1px, 1.15vw, 16px)
       left: 75%
       top: 63.7%
     prefix: 'ztráta '
@@ -271,7 +270,7 @@ elements:
       white-space: nowrap
       font-weight: '500'
       color: '#9fe1cb'
-      font-size: clamp(10px, 1.15vw, 16px)
+      font-size: clamp(7.1px, 1.15vw, 16px)
       left: 75%
       top: 63.7%
     prefix: nadměrek +
@@ -285,7 +284,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 13%
     top: 81.6%
 - type: state-label
@@ -296,7 +295,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 13%
     top: 87.2%
   prefix: 'za období '
@@ -308,7 +307,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 13%
     top: 90.1%
   attribute: cena
@@ -321,7 +320,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 37%
     top: 81.6%
 - type: state-label
@@ -332,7 +331,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 37%
     top: 87.2%
   prefix: 'za období '
@@ -344,7 +343,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 37%
     top: 90.1%
   attribute: cena
@@ -357,7 +356,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 63%
     top: 81.6%
 - type: state-label
@@ -368,7 +367,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 63%
     top: 87.2%
   prefix: 'za období '
@@ -380,7 +379,7 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 63%
     top: 90.1%
   attribute: cena
@@ -393,7 +392,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#ffffff'
-    font-size: clamp(11px, 1.7vw, 24px)
+    font-size: clamp(10.5px, 1.7vw, 24px)
     left: 87%
     top: 81.6%
 - type: state-label
@@ -404,7 +403,7 @@ elements:
     white-space: nowrap
     font-weight: '500'
     color: '#e6c57a'
-    font-size: clamp(10px, 1.15vw, 16px)
+    font-size: clamp(7.1px, 1.15vw, 16px)
     left: 87%
     top: 87.2%
   prefix: 'za období '
@@ -416,39 +415,11 @@ elements:
     white-space: nowrap
     font-weight: '400'
     color: '#c9b27a'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 87%
     top: 90.1%
   attribute: cena
   prefix: ''
-- type: state-label
-  entity: sensor.12345_xx_0000001_ztrata_fakturacni_obdobi
-  attribute: ztrata_v_obdobi_l
-  suffix: ' L'
-  tap_action:
-    action: more-info
-  style:
-    white-space: nowrap
-    font-weight: '500'
-    color: '#e8eef4'
-    font-size: clamp(9px, 1vw, 14px)
-    left: 60.8%
-    top: 25.0%
-    transform: translate(-100%, -50%)
-- type: state-label
-  entity: sensor.12345_xx_0000001_ztrata_fakturacni_obdobi
-  attribute: posunuty_zacatek_l
-  suffix: ' L'
-  tap_action:
-    action: more-info
-  style:
-    white-space: nowrap
-    font-weight: '500'
-    color: '#e8eef4'
-    font-size: clamp(9px, 1vw, 14px)
-    left: 60.8%
-    top: 27.8%
-    transform: translate(-100%, -50%)
 - type: state-label
   entity: sensor.12345_xx_0000001_ztrata_fakturacni_obdobi
   tap_action:
@@ -457,7 +428,182 @@ elements:
     white-space: nowrap
     font-weight: '600'
     color: '#f0997b'
-    font-size: clamp(9px, 1vw, 14px)
+    font-size: clamp(6.2px, 1vw, 14px)
     left: 60.8%
-    top: 31.5%
+    top: 28.28%
     transform: translate(-100%, -50%)
+- type: state-label
+  entity: sensor.12345_xx_0000001_ztrata_fakturacni_obdobi
+  attribute: procent_text
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#c9cfd6'
+    font-size: clamp(6.2px, 1vw, 14px)
+    transform: translate(-100%, -50%)
+    left: 54%
+    top: 28.28%
+- type: state-label
+  entity: sensor.12345_xx_0000001_ztrata_fakturacni_obdobi
+  attribute: cas_porovnani
+  prefix: 'ztráta k '
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.3px, 0.85vw, 11px)
+    letter-spacing: 0.03em
+    left: 38.4%
+    top: 25.66%
+    transform: translate(0, -50%)
+- type: state-icon
+  entity: button.12345_xx_0000001_nahrat_data_z_portalu
+  title: Nahrát data z portálu do výpočtů
+  tap_action:
+    action: perform-action
+    perform_action: button.press
+    target:
+      entity_id: button.12345_xx_0000001_nahrat_data_z_portalu
+  style:
+    left: 87.5%
+    top: 20.7%
+    color: '#8fa3b5'
+    --mdc-icon-size: clamp(12.4px, 2vw, 26px)
+- type: state-label
+  entity: button.12345_xx_0000001_nahrat_data_z_portalu
+  attribute: popis
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '500'
+    color: '#e6c57a'
+    font-size: clamp(5.6px, 0.9vw, 12px)
+    left: 77%
+    top: 22.1%
+- type: state-label
+  entity: sensor.12345_xx_0000001_ztrata_proti_koncovym_fakturacni_obdobi
+  attribute: procent_text
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#c9cfd6'
+    font-size: clamp(6.2px, 1vw, 14px)
+    transform: translate(-100%, -50%)
+    left: 54%
+    top: 31.03%
+- type: state-label
+  entity: sensor.12345_xx_0000001_ztrata_proti_koncovym_fakturacni_obdobi
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '600'
+    color: '#f0997b'
+    font-size: clamp(6.2px, 1vw, 14px)
+    left: 60.8%
+    top: 31.03%
+    transform: translate(-100%, -50%)
+- type: state-label
+  entity: sensor.byt_1_byt_2_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 18.6%
+    top: 48.1%
+    transform: translate(0, -50%)
+  prefix: 'společný · '
+- type: state-label
+  entity: sensor.byt_3_byt_4_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 68.6%
+    top: 48.1%
+    transform: translate(0, -50%)
+  prefix: 'společný · '
+- type: state-label
+  entity: sensor.byt_1_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 7.6%
+    top: 77.8%
+    transform: translate(0, -50%)
+  prefix: 'byt · '
+- type: state-label
+  entity: sensor.byt_2_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 31.6%
+    top: 77.8%
+    transform: translate(0, -50%)
+  prefix: 'byt · '
+- type: state-label
+  entity: sensor.byt_3_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 57.6%
+    top: 77.8%
+    transform: translate(0, -50%)
+  prefix: 'byt · '
+- type: state-label
+  entity: sensor.byt_4_stav_vodomeru
+  attribute: cas_stavu
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(5.1px, 0.82vw, 12px)
+    left: 81.6%
+    top: 77.8%
+    transform: translate(0, -50%)
+  prefix: 'byt · '
+- type: state-label
+  entity: sensor.12345_xx_0000001_spotreba_fakturacni_obdobi
+  attribute: nerozuctovano
+  prefix: 'nerozúčtováno '
+  tap_action:
+    action: more-info
+  style:
+    white-space: nowrap
+    font-weight: '400'
+    color: '#8fa3b5'
+    font-size: clamp(6.2px, 1vw, 14px)
+    left: 21.5%
+    top: 24.41%

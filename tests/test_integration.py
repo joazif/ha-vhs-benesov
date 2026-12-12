@@ -814,7 +814,7 @@ async def test_history_status_shows_progress_while_downloading(hass: HomeAssista
         await hass.async_block_till_done()
 
         during = _history_status(hass, entry)
-        assert during.state == "stahuji z portálu (38/53 měsíců)"
+        assert during.state == "stahuje se z portálu (38/53 měsíců)"
         assert during.attributes["postup"] == "38/53"
         assert during.attributes["postup_procent"] == 72
         # Při spuštění se objeví upozornění, kde průběh sledovat.
@@ -886,7 +886,7 @@ async def test_button_pressed_again_right_after_success_is_ignored(hass: HomeAss
     for _ in range(3):  # klidně opakovaně, portál se nezatíží
         fetch = await _press_history_button(hass, entry, _history())
         assert fetch.call_count == 0
-    assert "za 23 h" in _notification_text(hass, entry) or "Další stažení" in _notification_text(hass, entry)
+    assert "za 23 h" in _notification_text(hass, entry) or "další stažení" in _notification_text(hass, entry)
     assert _history_status(hass, entry).state.startswith("hotovo")   # stav se nepokazil
 
 
@@ -912,7 +912,7 @@ async def test_after_failure_retry_is_allowed_only_after_quarter_of_hour(hass: H
 
     with _at(timedelta(minutes=5)):
         assert (await _press_history_button(hass, entry, _history())).call_count == 0
-    assert "Další stažení" in _notification_text(hass, entry)
+    assert "další stažení" in _notification_text(hass, entry)
     with _at(timedelta(minutes=16)):
         assert (await _press_history_button(hass, entry, _history())).call_count == 1
     assert _history_status(hass, entry).state.startswith("hotovo")

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 
-from .balance import Balance, Period, Reading, Value
+from .balance import ROUND_GAP, Balance, Period, Reading, Value
 
 
 def add_months(day: date, months: int) -> date:
@@ -48,7 +48,7 @@ class Usage:
     since: datetime          # od kdy se počítá (začátek období, nebo první odečet v něm)
     until: datetime          # čas poslední hodnoty
     exact_start: bool        # stav na začátku období je dopočtený z odečtů kolem něj
-    filled: float = 0.0      # část dopočtená ze společného vodoměru (m³), viz fill_missing
+    filled: float | None = None  # část dopočtená ze společného vodoměru (m³), viz fill_missing
     state: float | None = None   # stav vodoměru v čase ``until`` (m³)
     before: float = 0.0      # část před začátkem období podle stavu na faktuře (m³), viz whole_cubic_metres
 
@@ -92,19 +92,64 @@ def usage_since(readings: Sequence[Reading], at: datetime) -> Usage | None:
         state, since, exact = prev.value + (first.value - prev.value) * share, at, True
     else:
         state, since, exact = first.value, first.at, first.at == at
+    return Usage(_accumulate(state, after), since, after[-1].at, exact, state=after[-1].value)
+
+
+def usage_from_state(
+    readings: Sequence[Reading], state: float, since: datetime, exact: bool
+) -> Usage | None:
+    """Spotřeba od známého stavu ``state`` v čase ``since`` do posledního odečtu po něm.
+
+    Pro hlavní vodoměr, kterému chybí odečet před začátkem období: stav na začátku se
+    vezme odjinud (z portálu), dál se počítá z odečtů.
+    """
+    after = [r for r in readings if r.at >= since]
+    if not after:
+        return None
+    return Usage(_accumulate(state, after), since, after[-1].at, exact, state=after[-1].value)
+
+
+def _accumulate(state: float, readings: Sequence[Reading]) -> float:
+    """Součet přírůstků od stavu ``state`` přes odečty (výměna vodoměru = nový začátek)."""
+    from .submeters import is_reset
+
     used = 0.0
-    for reading in after:
+    for reading in readings:
         if reading.value >= state:
             used += reading.value - state
         elif is_reset(state, reading.value):
             used += reading.value
         state = reading.value
-    return Usage(used, since, after[-1].at, exact, state=after[-1].value)
+    return used
 
 
 def usage_between(readings: Sequence[Reading], start: datetime, end: datetime) -> float | None:
     """Spotřeba mezi dvěma časy, jen když jsou oba stavy známé z odečtů kolem nich."""
     first, second = usage_since(readings, start), usage_since(readings, end)
+    if first is None or second is None or not first.exact_start or not second.exact_start:
+        return None
+    return first.used - second.used
+
+
+def _usage_near(readings: Sequence[Reading], at: datetime) -> Usage | None:
+    """Jako usage_since, jen čas ``at`` z jiného vodoměru téhož kola smí být o pár minut vedle.
+
+    V jednom kole odečtů se vodoměry nečtou ve stejnou minutu: když stav v čase ``at``
+    dopočítat nejde, vezme se odečet tohoto vodoměru do ROUND_GAP od ``at``.
+    """
+    found = usage_since(readings, at)
+    if found is not None and found.exact_start:
+        return found
+    near = [r for r in readings if abs(r.at - at) <= ROUND_GAP]
+    if not near:
+        return None
+    closest = min(near, key=lambda r: abs(r.at - at))
+    return usage_since(readings, closest.at)
+
+
+def _between_near(readings: Sequence[Reading], start: datetime, end: datetime) -> float | None:
+    """Spotřeba od začátku období do kola v čase ``end`` (odečet téhož kola, viz _usage_near)."""
+    first, second = usage_since(readings, start), _usage_near(readings, end)
     if first is None or second is None or not first.exact_start or not second.exact_start:
         return None
     return first.used - second.used
@@ -147,12 +192,37 @@ def fill_missing(
     if anchor is None:
         return None
     known = usage_since(child, anchor.at)
-    parent_part = usage_between(parent, start, anchor.at)
-    parts = [usage_between(r, start, anchor.at) for r in siblings]
+    parent_part = _between_near(parent, start, anchor.at)
+    parts = [_between_near(r, start, anchor.at) for r in siblings]
     if known is None or parent_part is None or any(p is None for p in parts):
         return None
-    filled = max(0.0, parent_part - sum(parts))
+    filled = max(0.0, parent_part - sum(p for p in parts if p is not None))
     return Usage(filled + known.used, start, known.until, False, filled)
+
+
+def fill_group(
+    children: Sequence[Sequence[Reading]],
+    parent: Sequence[Reading],
+    start: datetime,
+) -> Usage | None:
+    """Společná spotřeba skupiny podružných, kterým chybí začátek období, dopočtená ze společného.
+
+    Když chybí začátek více vodoměrům ve skupině, nejde poznat, komu voda v tom úseku
+    patří - jejich součet ale známý je: od začátku období do odečtu, od kterého mají
+    spotřebu známou všichni, je to přírůstek společného vodoměru, dál součet jejich
+    odečtů. Pro porovnání hlavního se součtem bytů. None, když dopočítat nejde.
+    """
+    anchors = [_continuous_from(r, start) for r in children]
+    if all(a is None for a in anchors):
+        return None
+    t0 = max(a.at for a in anchors if a is not None)
+    parent_part = _between_near(parent, start, t0)
+    parts = [_usage_near(r, t0) for r in children]
+    if parent_part is None or parent_part < 0 or any(p is None or not p.exact_start for p in parts):
+        return None
+    known = sum(p.used for p in parts if p is not None)
+    until = max(p.until for p in parts if p is not None)
+    return Usage(parent_part + known, start, until, False, parent_part)
 
 
 def loss_since(result: Balance | None, at: datetime) -> Period | None:
@@ -181,30 +251,33 @@ def loss_since(result: Balance | None, at: datetime) -> Period | None:
 
 
 def loss_from_usage(
-    parent: Usage | None, children: Sequence[Usage | None], fallback: Period | None
+    parent: Usage | None,
+    children: Sequence[Usage | None],
+    fallback: Period | None,
+    parent_end: Value | None = None,
 ) -> Period | None:
     """Ztráta za období jako spotřeba nadřazeného minus spotřeby podružných.
 
-    Jen když jsou všechny spotřeby známé od začátku období (přesně nebo dopočtené); pak
-    ztráta s nimi sedí na litr. Jinak zůstává ``fallback`` (součet ztrát mezi koly).
-    Nejistota hodnoty nadřazeného (rozpětí z portálu) se převezme z ``fallback``.
+    Všechny spotřeby musí končit ve stejném čase (v posledním společném kole odečtů) a být
+    známé od začátku období (přesně nebo dopočtené); pak ztráta s nimi sedí na litr. Jinak
+    zůstává ``fallback`` (součet ztrát mezi koly). Nejistotu stavu nadřazeného v tom kole
+    (rozpětí z portálu) dává ``parent_end``.
     """
     if parent is None or not parent.exact_start or not children:
         return fallback
-    if any(c is None or not (c.exact_start or c.filled) for c in children):
+    if any(c is None or not (c.exact_start or c.filled is not None) for c in children):
         return fallback
     used = sum(c.used for c in children if c is not None)
     below = above = 0.0
-    if fallback is not None:
-        below = fallback.parent.est - fallback.parent.low
-        above = fallback.parent.high - fallback.parent.est
+    if parent_end is not None:
+        below, above = parent_end.est - parent_end.low, parent_end.high - parent_end.est
     est = parent.used
     value = Value(est - below, est, est + above)
     end = max([parent.until, *(c.until for c in children if c is not None)])
     return Period(
         parent.since, end, value, used,
         Value(value.low - used, value.est - used, value.high - used),
-        fallback.parent_end if fallback is not None else None,
+        parent_end,
     )
 
 

@@ -22,6 +22,7 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory, UnitOfVolume
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -46,9 +47,11 @@ from .const import (
     DEFAULT_UNITS,
     MAIN_METER,
     SOURCE_ENTITY,
+    SOURCE_PORTAL,
 )
 from .coordinator import CHECK_INTERVAL, VhsBenesovCoordinator
-from .balance import Period, Reading
+from .balance import Balance, Period, Reading
+from .billing import Usage
 from .entity import (
     MeterEntity,
     VhsBenesovEntity,
@@ -269,6 +272,7 @@ async def async_setup_entry(
         )
     # Ztráta u každého vodoměru, pod kterým jsou podružné vodoměry.
     manager = coordinator.submeters
+    _remove_unused_leaf_sensors(hass, entry.entry_id, manager)
     in_m3 = entry.options.get(CONF_READING_UNITS, DEFAULT_READING_UNITS) == "m3"
     for parent in manager.groups:
         if parent == MAIN_METER:
@@ -285,10 +289,35 @@ async def async_setup_entry(
             entities.append(
                 BillingLossSensor(manager, entry.entry_id, parent, device, price=price)
             )
+        if parent in manager.leaves:
+            # Proti koncovým vodoměrům (hlavní proti součtu bytů), bez společných mezi nimi.
+            entities.append(LossSensor(manager, entry.entry_id, parent, device, leaves=True))
+            if billing:
+                entities.append(
+                    BillingLossSensor(
+                        manager, entry.entry_id, parent, device, price=price, leaves=True
+                    )
+                )
         if parent == MAIN_METER:
             async_add_entities(entities)
         else:
             async_add_entities(entities, config_subentry_id=parent)
+
+
+def _remove_unused_leaf_sensors(hass: HomeAssistant, entry_id: str, manager: SubmeterManager) -> None:
+    """Smazat ztráty proti koncovým vodoměrům, kde už mezi vodoměrem a byty nic není.
+
+    Po změně zapojení (odebraný společný vodoměr) by jinak zůstaly jako nedostupné.
+    """
+    registry = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(registry, entry_id):
+        unique = item.unique_id
+        for suffix in ("_billing_loss_leaves", "_loss_leaves"):
+            if unique.startswith(f"{entry_id}_") and unique.endswith(suffix):
+                parent = unique[len(entry_id) + 1:-len(suffix)]
+                if parent not in manager.leaves:
+                    registry.async_remove(item.entity_id)
+                break
 
 
 class VhsSensor(VhsBenesovEntity, SensorEntity):
@@ -455,7 +484,7 @@ class LastUpdateSensor(VhsBenesovEntity, SensorEntity):
 class HistoryStatusSensor(VhsBenesovEntity, SensorEntity):
     """Stav importu historie: co se právě děje a jak je to daleko.
 
-    Stav je čitelný text (například "stahuji z portálu (38/53 měsíců)"),
+    Stav je čitelný text (například "stahuje se z portálu (38/53 měsíců)"),
     aby bylo průběh vidět přímo na stránce zařízení.
     """
 
@@ -571,9 +600,36 @@ def _period_attrs(period: Period) -> dict[str, Any]:
         "do": dt_util.as_local(period.end).isoformat(timespec="minutes"),
         "ztrata_l": _litres(period.loss.est),
         "procent": round(percent, 1) if percent is not None else None,
+        # Pro dashboard česky: „3,0 %“.
+        "procent_text": f"{percent:.1f} %".replace(".", ",") if percent is not None else "",
     }
     if not period.loss.is_exact:
         attrs["rozsah_l"] = [_litres(period.loss.low), _litres(period.loss.high)]
+    return attrs
+
+
+def _when(at: datetime) -> str:
+    """Čitelný čas pro dashboard: „9. 12. 11:43“."""
+    local = dt_util.as_local(at)
+    return f"{local.day}. {local.month}. {local:%H:%M}"
+
+
+def _comparison_attrs(manager: SubmeterManager, period: Period) -> dict[str, Any]:
+    """K jakému času se nadřazený a podružné porovnávají a jestli je nadřazený odhad z portálu."""
+    attrs: dict[str, Any] = {
+        "cas_porovnani": _when(period.end),
+        "hlavni_l": _litres(period.parent.est),
+        "podruzne_l": _litres(period.children),
+    }
+    end = period.parent_end
+    attrs["interpolovano"] = end is not None and not end.is_exact
+    points = manager.portal_points.get(period.end) if attrs["interpolovano"] else None
+    if points is not None:
+        first_at, first, second_at, second = points
+        attrs["interpolovano_z"] = [
+            {"cas": _when(first_at), "stav_l": _litres(first)},
+            {"cas": _when(second_at), "stav_l": _litres(second)},
+        ]
     return attrs
 
 
@@ -593,26 +649,36 @@ class LossSensor(SensorEntity):
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(
-        self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo
+        self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo,
+        *, leaves: bool = False,
     ) -> None:
         self._manager = manager
         self._parent = parent
-        self._attr_unique_id = f"{entry_id}_{parent}_loss"
+        # leaves: proti koncovým vodoměrům (hlavní proti součtu bytů), jinak proti přímým podružným.
+        self._leaves = leaves
+        suffix = "loss_leaves" if leaves else "loss"
+        self._attr_unique_id = f"{entry_id}_{parent}_{suffix}"
+        self._attr_translation_key = suffix
         self._attr_device_info = device_info
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
 
+    def _result(self) -> Balance | None:
+        source = self._manager.leaf_balances if self._leaves else self._manager.balances
+        return source.get(self._parent)
+
     @property
     def native_value(self) -> int | None:
-        result = self._manager.balances.get(self._parent)
+        result = self._result()
         last = result.last if result else None
         return _litres(last.loss.est) if last else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        result = self._manager.balances.get(self._parent)
-        children = self._manager.groups.get(self._parent, [])
+        result = self._result()
+        group = self._manager.leaves if self._leaves else self._manager.groups
+        children = group.get(self._parent, [])
         attrs: dict[str, Any] = {
             "podruzne": [self._manager.meters[c].name for c in children],
         }
@@ -639,7 +705,7 @@ class LossSensor(SensorEntity):
                 attrs["nadrazeny_stav_rozsah_l"] = [
                     _litres(last.parent_end.low), _litres(last.parent_end.high)
                 ]
-        attrs["podruzne_l"] = _litres(last.children)
+        attrs.update(_comparison_attrs(self._manager, last))
         total = result.total()
         if total is not None and len(result.periods) > 1:
             percent = total.percent
@@ -827,7 +893,18 @@ class MeterReadingSensor(MeterEntity, SensorEntity):
         attrs: dict[str, Any] = {"pocet_odectu": len(self._manager.readings.get(self._key, []))}
         if reading is not None:
             attrs["cas_odectu"] = dt_util.as_local(reading.at).isoformat(timespec="minutes")
+            attrs["cas_stavu"] = _when(reading.at)
             attrs["zdroj"] = reading.source
+            if reading.source == SOURCE_PORTAL:
+                added = f", nahráno {_when(reading.added)}" if reading.added else ""
+                attrs["zdroj_text"] = f"z portálu{added}"
+                # Pro dashboard jedním řádkem: odkud stav je a k jakému času.
+                attrs["popis"] = f"z portálu {_when(reading.at)}"
+            else:
+                attrs["zdroj_text"] = "ruční odečet"
+                attrs["popis"] = f"ruční odečet {_when(reading.at)}"
+        if self._is_main:
+            attrs["nova_data_z_portalu"] = self._manager.portal_is_newer
         if meter.source == SOURCE_ENTITY and meter.source_entity:
             attrs["entita"] = meter.source_entity
         return attrs
@@ -903,6 +980,26 @@ class BillingUsageSensor(MeterEntity, SensorEntity):
             self._attr_suggested_unit_of_measurement = UnitOfVolume.CUBIC_METERS
             self._attr_suggested_display_precision = 3
 
+    def _unallocated(self, usage: Usage, total_kc: int) -> dict[str, Any]:
+        """Kolik z hlavního zatím nikdo nemá: hlavní minus součet koncových vodoměrů (bytů).
+
+        Ceny bytů se sečtou zaokrouhlené, jak je ukazují jejich senzory. Patří sem voda
+        po posledním odečtu bytů, úsek bytů bez odečtu na začátku období, který nejde
+        rozdělit, dorovnání na celé m³ a ztráty. Prázdné, když některý byt spotřebu nemá.
+        """
+        manager = self._manager
+        ends = manager.leaves.get(MAIN_METER) or manager.groups.get(MAIN_METER, [])
+        found = [manager.billing_usage.get(key) for key in ends]
+        if not ends or any(u is None for u in found):
+            return {}
+        litres = usage.used - sum(u.used for u in found if u is not None)
+        kc = total_kc - sum(_money(u.used, self._price) or 0 for u in found if u is not None)
+        return {
+            "nerozuctovano_l": _litres(litres),
+            "nerozuctovano_kc": kc,
+            "nerozuctovano": _money_text(kc),
+        }
+
     @property
     def last_reset(self) -> datetime | None:
         period = self._manager.billing_period
@@ -922,7 +1019,7 @@ class BillingUsageSensor(MeterEntity, SensorEntity):
         attrs["od"] = dt_util.as_local(usage.since).isoformat(timespec="minutes")
         attrs["do"] = dt_util.as_local(usage.until).isoformat(timespec="minutes")
         attrs["presny_zacatek"] = usage.exact_start
-        if usage.filled:
+        if usage.filled is not None:
             # Začátek období dopočtený ze společného vodoměru (výměna, chybějící odečet).
             attrs["dopocteno_l"] = _litres(usage.filled)
         if usage.before:
@@ -931,6 +1028,8 @@ class BillingUsageSensor(MeterEntity, SensorEntity):
         if self._price is not None:
             attrs["cena_kc"] = _money(usage.used, self._price)
             attrs["cena"] = _money_text(attrs["cena_kc"])
+            if self._key == MAIN_METER:
+                attrs.update(self._unallocated(usage, attrs["cena_kc"]))
         projection = usage.projection(self._manager.billing_period[1])
         if projection is not None:
             attrs["odhad_l"] = _litres(projection)
@@ -954,38 +1053,52 @@ class BillingLossSensor(SensorEntity):
 
     def __init__(
         self, manager: SubmeterManager, entry_id: str, parent: str, device_info: DeviceInfo,
-        *, price: float | None = None,
+        *, price: float | None = None, leaves: bool = False,
     ) -> None:
         self._manager = manager
         self._parent = parent
         self._price = price
-        self._attr_unique_id = f"{entry_id}_{parent}_billing_loss"
+        self._leaves = leaves
+        suffix = "billing_loss_leaves" if leaves else "billing_loss"
+        self._attr_unique_id = f"{entry_id}_{parent}_{suffix}"
+        self._attr_translation_key = suffix
         self._attr_device_info = device_info
+
+    def _loss(self) -> Period | None:
+        source = self._manager.leaf_billing_loss if self._leaves else self._manager.billing_loss
+        return source.get(self._parent)
 
     async def async_added_to_hass(self) -> None:
         self.async_on_remove(self._manager.async_add_listener(self.async_write_ha_state))
 
     @property
     def native_value(self) -> int | None:
-        loss = self._manager.billing_loss.get(self._parent)
+        loss = self._loss()
         return _litres(loss.loss.est) if loss else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         attrs = _period_info(self._manager)
-        loss = self._manager.billing_loss.get(self._parent)
+        loss = self._loss()
         if loss is None or not attrs:
             return attrs or None
         attrs.update(_period_attrs(loss))
         if attrs["ztrata_l"] < 0:
             attrs["nadmerek_l"] = -attrs["ztrata_l"]
         attrs["nadrazeny_l"] = _litres(loss.parent.est)
-        attrs["podruzne_l"] = _litres(loss.children)
+        attrs.update(_comparison_attrs(self._manager, loss))
+        start = dt_util.as_local(loss.start)
+        # Odkdy se opravdu porovnává, jen když to není začátek období (bez odečtů všech
+        # na začátku období se porovnává až od prvního kola); jinak prázdné pro dashboard.
+        later = self._manager.billing_period is not None and loss.start > self._manager.billing_period[0]
+        attrs["od_text"] = f"od {start.day}. {start.month}." if later else ""
+        group = self._manager.leaves if self._leaves else self._manager.groups
+        attrs["podruzne"] = [self._manager.meters[c].name for c in group.get(self._parent, [])]
         usage = self._manager.billing_usage.get(self._parent)
         if usage is not None and usage.before:
-            # Hlavní počítá od celého m³ (jako faktura), podružné od začátku období.
+            # Jen pro informaci: faktura počítá hlavní od celého m³, tahle voda ale proběhla
+            # před začátkem období, takže do ztráty nepatří.
             attrs["posunuty_zacatek_l"] = _litres(usage.before)
-            attrs["ztrata_v_obdobi_l"] = _litres(loss.loss.est - usage.before)
         if self._price is not None:
             attrs["cena_kc"] = _money(loss.loss.est, self._price)
             attrs["cena"] = _money_text(attrs["cena_kc"])

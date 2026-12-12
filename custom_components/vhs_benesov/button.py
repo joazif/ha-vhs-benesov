@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -25,6 +27,7 @@ async def async_setup_entry(
         [
             RefreshButton(entry.runtime_data, entry.entry_id),
             RefreshHistoryButton(entry.runtime_data, entry.entry_id),
+            AdoptPortalButton(entry.runtime_data, entry.entry_id),
         ]
     )
     add_meter_entities(entry, async_add_entities, lambda *args: [CommitReadingButton(*args)])
@@ -67,6 +70,43 @@ class RefreshHistoryButton(VhsBenesovEntity, ButtonEntity):
         self.coordinator.config_entry.async_create_background_task(
             self.hass, importer.async_import(), "vhs_benesov_history_manual"
         )
+
+
+class AdoptPortalButton(VhsBenesovEntity, ButtonEntity):
+    """Převezme poslední stav z portálu jako stav hlavního vodoměru pro výpočty.
+
+    Při zdroji „Ručně a tlačítkem“ se data z portálu do spotřeby za období a Kč dostanou
+    jen takhle. Ruční odečet má přednost (novější ruční odečet převzetí odmítne).
+    """
+
+    _attr_translation_key = "adopt_portal"
+
+    def __init__(self, coordinator: VhsBenesovCoordinator, entry_id: str) -> None:
+        super().__init__(coordinator, entry_id)
+        self._attr_unique_id = f"{entry_id}_adopt_portal"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # Po převzetí nebo ručním odečtu se mění, jestli je co nahrát.
+        self.async_on_remove(
+            self.coordinator.submeters.async_add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def icon(self) -> str:
+        """Plná ikona, když má portál novější stav, než je stav pro výpočty."""
+        if self.coordinator.submeters.portal_is_newer:
+            return "mdi:download-circle"
+        return "mdi:check-circle-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        newer = self.coordinator.submeters.portal_is_newer
+        # Text pro dashboard: prázdný, když není co nahrát.
+        return {"nova_data": newer, "popis": "nová data k nahrání" if newer else ""}
+
+    async def async_press(self) -> None:
+        await self.coordinator.submeters.async_adopt_portal()
 
 
 class CommitReadingButton(MeterEntity, ButtonEntity):

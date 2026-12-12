@@ -10,10 +10,12 @@ from custom_components.vhs_benesov.balance import Balance, Period, Reading, Valu
 from custom_components.vhs_benesov.billing import (
     Usage,
     add_months,
+    fill_group,
     fill_missing,
     loss_from_usage,
     loss_since,
     period_bounds,
+    usage_from_state,
     usage_since,
     whole_cubic_metres,
 )
@@ -134,9 +136,15 @@ def test_loss_is_parent_minus_children_when_all_are_known_from_the_start():
     t1 = t0 + timedelta(days=10)
     fallback = Period(t0, t1, Value(4.9, 4.95, 5.0), 4.8, Value(0.1, 0.15, 0.2))
     main = Usage(5.0, t0, t1, True)
-    loss = loss_from_usage(main, [Usage(3.0, t0, t1, True), Usage(1.8, t0, t1, True)], fallback)
+    # Stav nadřazeného v posledním kole je odhad z portálu (1000,00 až 1000,10).
+    end = Value(1000.0, 1000.05, 1000.1)
+    loss = loss_from_usage(
+        main, [Usage(3.0, t0, t1, True), Usage(1.8, t0, t1, True)], fallback, end
+    )
     assert loss.loss.est == pytest.approx(0.2)
     assert loss.loss.low == pytest.approx(0.15)
+    assert loss.loss.high == pytest.approx(0.25)
+    assert loss.parent_end is end
     assert loss.children == pytest.approx(4.8)
     # Dopočtený podružný se počítá taky, bez začátku období zůstává součet mezi koly.
     filled = Usage(2.5, t0, t1, False, 1.0)
@@ -157,3 +165,59 @@ def test_main_meter_counts_from_the_whole_cubic_metre_like_the_invoice():
     # Bez známého stavu na začátku období se nic nepřidá.
     late = Usage(5.0, t0, t1, False, state=1234.5)
     assert whole_cubic_metres(late) is late
+
+
+def test_usage_from_a_known_start_state_counts_the_readings_after_it():
+    # Stav na začátku z portálu (1000,2), dál ruční odečty; starší odečet se nepočítá.
+    readings = [Reading(_at(-5), 999.0), Reading(_at(10), 1000.5), Reading(_at(30), 1001.0)]
+    usage = usage_from_state(readings, 1000.2, _at(0), True)
+    assert usage.used == pytest.approx(0.8)
+    assert usage.until == _at(30)
+    assert usage.state == 1001.0
+    assert usage.exact_start is True
+    assert usage_from_state(readings[:1], 1000.2, _at(0), True) is None
+
+
+def test_nothing_used_before_the_first_reading_still_counts_as_filled():
+    # Nový vodoměr osazený na začátku období: dopočtená část je 0 l, ale je dopočtená.
+    # Společný do výměny ukázal méně než byt A (nepřesnost): dopočet vyjde přesně 0.
+    shared = [Reading(_at(-60), 27.0), Reading(_at(60), 27.1), Reading(_at(120), 27.8)]
+    flat_a = [Reading(_at(-60), 12.0), Reading(_at(60), 12.2), Reading(_at(120), 12.5)]
+    flat_b = [Reading(_at(60), 0.0), Reading(_at(120), 0.3)]
+    usage = fill_missing(flat_b, shared, [flat_a], T0)
+    assert usage.filled == 0.0
+    parent = usage_since(shared, T0)
+    # Ztráta se spočítá ze spotřeb, ne náhradní součet mezi koly (tady None).
+    assert loss_from_usage(parent, [usage_since(flat_a, T0), usage], None) is not None
+
+
+def test_two_flats_without_a_start_are_filled_together_from_their_shared_meter():
+    shared = [Reading(_at(-60), 18.0), Reading(_at(60), 18.4), Reading(_at(120), 18.6)]
+    flat_a = [Reading(_at(60), 1.15), Reading(_at(120), 1.25)]
+    flat_b = [Reading(_at(60), 2.30), Reading(_at(120), 2.40)]
+    group = fill_group([flat_a, flat_b], shared, T0)
+    # Společný od začátku (18,2) do prvního odečtu bytů +0,2, dál byty +0,1 a +0,1.
+    assert group.filled == pytest.approx(0.2)
+    assert group.used == pytest.approx(0.4)
+    assert group.since == T0 and not group.exact_start
+
+
+def test_flats_read_a_few_minutes_after_their_shared_meter_are_filled_too():
+    # V jednom kole: společný v 12:24, byty v 12:26; pozdější odečet společného není.
+    shared = [Reading(_at(-60), 18.0), Reading(_at(60), 18.4)]
+    flat_a = [Reading(_at(60 + 2 / 60), 1.15)]
+    flat_b = [Reading(_at(60 + 2 / 60), 2.30)]
+    group = fill_group([flat_a, flat_b], shared, T0)
+    assert group is not None and group.filled == pytest.approx(0.2)
+    shared_b = [Reading(_at(-60), 27.0), Reading(_at(60), 27.4)]
+    flat = [Reading(_at(-60), 12.0), Reading(_at(60), 12.2)]
+    new = [Reading(_at(60 + 2 / 60), 0.0)]
+    assert fill_missing(new, shared_b, [flat], T0).filled == pytest.approx(0.1)
+
+
+def test_falling_shared_meter_is_not_used_to_fill_a_group():
+    # Překlep: společný mezi začátkem a prvním odečtem bytů klesl (pod hranicí výměny).
+    shared = [Reading(_at(-60), 18.0), Reading(_at(60), 17.9), Reading(_at(120), 18.1)]
+    flat_a = [Reading(_at(60), 1.15), Reading(_at(120), 1.25)]
+    flat_b = [Reading(_at(60), 2.30), Reading(_at(120), 2.40)]
+    assert fill_group([flat_a, flat_b], shared, T0) is None

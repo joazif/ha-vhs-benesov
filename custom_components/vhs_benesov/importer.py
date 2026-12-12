@@ -287,8 +287,8 @@ class HistoryImporter:
                 _LOGGER.info("Import historie odmítnut, další je možný za %s", wait)
                 if not automatic:
                     self._notify(
-                        "Historii jsem stahoval nedávno, portál nechci zatěžovat "
-                        f"opakovaně. Další stažení bude možné za {wait}."
+                        "Historie se stahovala nedávno. Aby se portál zbytečně nezatěžoval, "
+                        f"další stažení bude možné za {wait}."
                     )
                 return
             await self._mark_run(ok=False)
@@ -300,31 +300,31 @@ class HistoryImporter:
                 self._set(state="chyba", detail=str(err), done=0, total=0)
                 self._notify(
                     f"Stažení historie se nepodařilo: {err}\n\n"
-                    "Zkuste to znovu tlačítkem „Stáhnout historii“ (za čtvrt hodiny)."
+                    "Zkus to za čtvrt hodiny znovu tlačítkem „Stáhnout historii“."
                 )
             except Exception as err:  # noqa: BLE001 - nesmí shodit background task potichu
                 _LOGGER.exception("Import historie selhal neočekávaně")
                 self._set(state="chyba", detail=str(err), done=0, total=0)
-                self._notify(f"Import historie selhal: {err}")
+                self._notify(f"Stažení historie selhalo: {err}")
 
     async def _async_run(self) -> None:
         instance = get_instance(self._hass)
         await instance.async_db_connected
 
-        self._set(state="stahuji z portálu", done=0, total=0, detail=None)
+        self._set(state="stahuje se z portálu", done=0, total=0, detail=None)
         self._notify(
-            "Stahuji historii spotřeby z portálu, trvá to několik minut. "
-            "Průběh ukazuje senzor **Stav historie** (Diagnostika)."
+            "Stahuje se historie spotřeby z portálu, potrvá to několik minut. "
+            "Průběh uvidíš u senzoru **Stav historie** (sekce Diagnostika)."
         )
 
         def progress(done: int, total: int) -> None:
             self._set(
-                state=f"stahuji z portálu ({done}/{total} měsíců)", done=done, total=total
+                state=f"stahuje se z portálu ({done}/{total} měsíců)", done=done, total=total
             )
 
         history = await self._coordinator.client.async_fetch_history(progress=progress)
 
-        self._set(state="zapisuji do statistik", done=0, total=0)
+        self._set(state="zapisuje se do statistik", done=0, total=0)
         tz = dt_util.get_default_time_zone()
         update: SeriesUpdate = await self._hass.async_add_executor_job(
             series_update, history.index_end, history.curve_liters, tz, None
@@ -366,7 +366,7 @@ class HistoryImporter:
         )
         self._notify(
             f"Historie spotřeby vody je načtená: {len(update.rows)} hodinových záznamů "
-            f"od {first} do {last}. Pro grafy a Energy dashboard použij statistiku "
+            f"od {first} do {last}. Pro grafy a panel Energie použij statistiku "
             f"**{self.statistic_id}** ({STATISTIC_NAME})."
         )
 

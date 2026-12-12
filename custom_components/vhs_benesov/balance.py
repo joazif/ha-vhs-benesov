@@ -23,11 +23,15 @@ ROUND_GAP = timedelta(hours=1)
 
 @dataclass(slots=True, frozen=True)
 class Reading:
-    """Jeden odečet: čas (s časovou zónou), stav v m³ a odkud přišel."""
+    """Jeden odečet: čas (s časovou zónou), stav v m³ a odkud přišel.
+
+    ``added`` je čas převzetí u stavu z portálu (tlačítko Nahrát data z portálu).
+    """
 
     at: datetime
     value: float
     source: str = "manual"
+    added: datetime | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -105,6 +109,8 @@ class Balance:
     waiting_for_parent: bool = False
     # Období přeskočená kvůli poklesu stavu (výměna nebo vynulování vodoměru).
     skipped_resets: int = 0
+    # Poslední kolo, ve kterém mají hodnotu všichni ve skupině: (kolo, stav nadřazeného).
+    last_complete: tuple[Round, Value] | None = None
 
     @property
     def last(self) -> Period | None:
@@ -180,7 +186,8 @@ def balance(
                 p2,
             )
         )
-    return Balance(periods, waiting, resets)
+    last_complete = (complete[-1][0], complete[-1][1]) if complete else None
+    return Balance(periods, waiting, resets, last_complete)
 
 
 def interpolate(at: datetime, low_at: datetime, low: float, high_at: datetime, high: float) -> Value:

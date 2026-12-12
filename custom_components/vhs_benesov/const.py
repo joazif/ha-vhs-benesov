@@ -49,10 +49,14 @@ CONF_INITIAL_READING = "initial_reading"
 SOURCE_MANUAL = "manual"
 SOURCE_ENTITY = "entity"
 SOURCE_CHOICES = (SOURCE_MANUAL, SOURCE_ENTITY)
+# Stav hlavního vodoměru převzatý z portálu tlačítkem Nahrát data z portálu (mezi odečty).
+SOURCE_PORTAL = "portal"
 # Klíč hlavního vodoměru mezi odečty a jako nadřazený vodoměr.
 MAIN_METER = "main"
 
-# Odkud bere stav hlavní vodoměr pro bilanci: portál, nebo jen ruční odečty.
+# Odkud bere hlavní vodoměr stav pro fakturační období (spotřebu za období a Kč): z portálu
+# automaticky, nebo jen z ručních odečtů a dat převzatých tlačítkem Nahrát data z portálu.
+# Ztráty se v obou případech počítají k času posledního kola odečtů podružných.
 CONF_MAIN_SOURCE = "main_source"
 MAIN_SOURCE_PORTAL = "portal"
 MAIN_SOURCE_MANUAL = "manual"

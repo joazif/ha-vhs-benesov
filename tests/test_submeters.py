@@ -374,19 +374,26 @@ async def test_main_loss_uses_portal_range_and_waits_for_the_portal(hass: HomeAs
     assert low <= loss.attributes["nadrazeny_stav_l"] <= high
 
 
-async def test_main_manual_mode_ignores_the_portal(hass: HomeAssistant):
+async def test_main_manual_mode_prefers_manual_readings_over_the_portal(hass: HomeAssistant):
     entry = _entry(HOUSE[:1], **{CONF_MAIN_SOURCE: "manual"})
     await _setup(hass, entry)
     await _write_portal(hass, _local(3, 0), 24, 950.0, 0.010)
     main, spol_a = _number(hass, entry, MAIN_METER), _number(hass, entry, "spol_a")
     await _record(hass, spol_a, 29000, _local(3, 9, 0))
     await _record(hass, spol_a, 29050, _local(3, 15, 0))
-    assert _loss(hass, entry, MAIN_METER).state == "unknown"      # bez ručních odečtů hlavního
+    # Bez ručních odečtů hlavního se jeho stav v kolech odhadne z portálu (označeně).
+    loss = _loss(hass, entry, MAIN_METER)
+    assert int(loss.state) == 10                                  # 60 odhadem − 50
+    assert loss.attributes["interpolovano"] is True
+    assert len(loss.attributes["interpolovano_z"]) == 2
 
     await _record(hass, main, 951000, _local(3, 9, 1))
     await _record(hass, main, 951070, _local(3, 15, 1))
     loss = _loss(hass, entry, MAIN_METER)
     assert int(loss.state) == 20
+    assert loss.attributes["interpolovano"] is False
+    assert loss.attributes["hlavni_l"] == 70
+    assert loss.attributes["podruzne_l"] == 50
     assert "nadmerek_l" not in loss.attributes          # kladná ztráta
     assert "rozsah_l" not in loss.attributes
     assert loss.attributes["nadrazeny_stav_l"] == 951070
@@ -829,20 +836,236 @@ async def test_billing_period_usage_loss_and_price(hass: HomeAssistant):
     assert loss.attributes["cena_kc"] == 15
 
     # Hlavní vodoměr z portálu: 4 dny po 240 l a 240 l od celého m³ (950) do začátku
-    # a začátkem období; ztráta je rozdíl proti podružným včetně nich.
+    # období (fakturuje se v celých m³).
     main = _billing(hass, entry, MAIN_METER)
     assert int(main.state) == 1200
     assert main.attributes["pred_zacatkem_l"] == 240
-    main_loss = _billing(hass, entry, MAIN_METER, "billing_loss")
-    assert int(main_loss.state) == 600                 # 1200 − 600
-    assert main_loss.attributes["posunuty_zacatek_l"] == 240
-    assert main_loss.attributes["ztrata_v_obdobi_l"] == 360
     assert main.attributes["presny_zacatek"] is True
     assert main.attributes["odhad_l"] > 1200
+    # Nerozúčtováno: hlavní 120 Kč minus byty (koncové vodoměry) 30 + 15 Kč.
+    assert main.attributes["nerozuctovano_l"] == 750
+    assert main.attributes["nerozuctovano_kc"] == 75
+    assert main.attributes["nerozuctovano"] == "75\u00a0Kč"
+    assert "nerozuctovano_kc" not in spol_a.attributes
+    # Ztráta se počítá k času posledního kola podružných (před dvěma dny ve 12:00), ne
+    # k poslednímu stavu portálu: hlavní 60 h po 10 l = 600 l, podružné 600 l.
+    # Voda od celého m³ do začátku období do ztráty nepatří, je jen v atributu.
+    main_loss = _billing(hass, entry, MAIN_METER, "billing_loss")
+    assert int(main_loss.state) == 0
+    assert main_loss.attributes["hlavni_l"] == 600
+    assert main_loss.attributes["podruzne_l"] == 600
+    assert main_loss.attributes["posunuty_zacatek_l"] == 240
+    when = _local(2, 12)
+    assert main_loss.attributes["cas_porovnani"] == f"{when.day}. {when.month}. 12:00"
+    assert main_loss.attributes["interpolovano"] is True
 
     # Ruční odečet hlavního novější než portál: počítá se do něj (950,24 na začátku).
     await _record(hass, _number(hass, entry, MAIN_METER), 951500, dt_util.now() - timedelta(minutes=1))
     assert int(_billing(hass, entry, MAIN_METER).state) == 1500
+    # Podružné k tomu času odečet nemají: ztráta zůstává k poslednímu společnému kolu.
+    assert int(_billing(hass, entry, MAIN_METER, "billing_loss").state) == 0
+
+
+async def test_main_for_calculations_only_from_manual_readings_and_the_load_button(hass: HomeAssistant):
+    start = dt_util.now().date() - timedelta(days=4)
+    entry = _entry(
+        HOUSE[:3], units="l", main_source="manual",
+        billing_start=start.isoformat(), billing_months=12,
+    )
+    await _setup(hass, entry)
+    # Portál: 10 l za hodinu, na začátku období 950,24 m³.
+    await _write_portal(hass, _local(5, 0), 24 * 5, 950.0, 0.010)
+    for days, values in ((6, (30000, 10000, 100)), (2, (30960, 10480, 340))):
+        for key, value in zip(("spol_a", "byt1", "byt2"), values):
+            await _record(hass, _number(hass, entry, key), value, _local(days, 12))
+    main_number = _number(hass, entry, MAIN_METER)
+
+    # Data z portálu se do spotřeby za období sama nedostanou.
+    assert _billing(hass, entry, MAIN_METER).state == "unknown"
+    # Ztráta k času kola podružných, hlavní odhadem z portálu: 600 − 600.
+    loss = _billing(hass, entry, MAIN_METER, "billing_loss")
+    assert int(loss.state) == 0
+    assert loss.attributes["interpolovano"] is True
+
+    # Ruční odečet hlavního v tom kole: přesný stav, spotřeba od celého m³ jako na faktuře.
+    await _record(hass, main_number, 950900, _local(2, 12, 5))
+    assert int(_billing(hass, entry, MAIN_METER).state) == 900          # 950,9 − 950
+    loss = _billing(hass, entry, MAIN_METER, "billing_loss")
+    assert int(loss.state) == 60                                       # 660 − 600
+    assert loss.attributes["interpolovano"] is False
+    assert loss.attributes["procent"] == pytest.approx(9.1)
+    assert loss.attributes["procent_text"] == "9,1 %"
+    assert loss.attributes["od_text"] == ""            # porovnává se od začátku období
+    assert loss.attributes["posunuty_zacatek_l"] == 240
+
+    # Portál má novější stav: jen se ukáže, že jsou nová data k nahrání.
+    coordinator = entry.runtime_data
+    seen = (dt_util.now() - timedelta(hours=1)).replace(second=0, microsecond=0, tzinfo=None)
+    coordinator.data.reading_m3, coordinator.data.last_reading = 951.2, seen
+    await coordinator.submeters.async_recompute()
+    state = _reading(hass, entry, MAIN_METER)
+    assert state.attributes["nova_data_z_portalu"] is True
+    assert state.attributes["zdroj_text"] == "ruční odečet"
+    when = _local(2, 12, 5)
+    assert state.attributes["popis"] == f"ruční odečet {when.day}. {when.month}. 12:05"
+    button = er.async_get(hass).async_get_entity_id(
+        "button", DOMAIN, f"{entry.entry_id}_adopt_portal"
+    )
+    assert hass.states.get(button).attributes["popis"] == "nová data k nahrání"
+    assert hass.states.get(button).attributes["icon"] == "mdi:download-circle"
+    assert int(_billing(hass, entry, MAIN_METER).state) == 900
+
+    # Tlačítko Nahrát data z portálu: stav z portálu je nový bod pro výpočty.
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    await hass.async_block_till_done()
+    assert int(_billing(hass, entry, MAIN_METER).state) == 1200         # 951,2 − 950
+    state = _reading(hass, entry, MAIN_METER)
+    assert state.attributes["zdroj_text"].startswith("z portálu, nahráno ")
+    assert state.attributes["nova_data_z_portalu"] is False
+    assert state.attributes["popis"].startswith("z portálu ")
+    assert hass.states.get(button).attributes["popis"] == ""
+    # Podružné k času portálu odečet nemají: ztráta se nemění.
+    assert int(_billing(hass, entry, MAIN_METER, "billing_loss").state) == 60
+
+    # Novější ruční odečet má přednost a převzetí staršího stavu z portálu odmítne.
+    await _record(hass, main_number, 951300, dt_util.now() - timedelta(minutes=1))
+    assert int(_billing(hass, entry, MAIN_METER).state) == 1300
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+
+    # Restart: odečty i převzatý stav z portálu zůstanou.
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    stored = await storage.Store(hass, 1, f"{DOMAIN}.readings.{entry.entry_id}").async_load()
+    sources = [item["s"] for item in stored["readings"][MAIN_METER]]
+    assert sources == ["api", "portal", "api"]
+    assert "a" in stored["readings"][MAIN_METER][1]
+    assert int(_billing(hass, entry, MAIN_METER).state) == 1300
+
+
+def test_end_meters_are_listed_only_where_shared_meters_sit_between():
+    from custom_components.vhs_benesov.submeters import leaves_of
+
+    groups = {MAIN_METER: ["spol_a", "spol_b", "zahrada"], "spol_a": ["byt1", "byt2"],
+              "spol_b": ["byt3"]}
+    assert leaves_of(groups) == {MAIN_METER: ["byt1", "byt2", "byt3", "zahrada"]}
+
+
+async def test_main_is_compared_with_the_sum_of_flats(hass: HomeAssistant):
+    entry = _entry(HOUSE, **{CONF_MAIN_SOURCE: "manual"})
+    await _setup(hass, entry)
+    keys = (MAIN_METER, "spol_a", "byt1", "byt2", "spol_b", "byt3", "byt4")
+    rounds = (
+        (3, (950000, 30000, 10000, 100, 18000, 1000, 2000)),
+        (1, (951000, 30500, 10260, 330, 18400, 1150, 2300)),
+    )
+    for days, values in rounds:
+        for key, value in zip(keys, values):
+            await _record(hass, _number(hass, entry, key), value, _local(days, 12))
+    registry = er.async_get(hass)
+    leaves = hass.states.get(registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{MAIN_METER}_loss_leaves"))
+    # Hlavní 1000 l, byty 260 + 230 + 150 + 300 = 940 l; společné 500 + 400 = 900 l.
+    assert int(leaves.state) == 60
+    assert leaves.attributes["podruzne_l"] == 940
+    assert leaves.attributes["podruzne"] == ["Byt 1", "Byt 2", "Byt 3", "Byt 4"]
+    assert int(_loss(hass, entry, MAIN_METER).state) == 100
+    # Jen hlavní má senzor proti bytům; společné vodoměry mají byty přímo pod sebou.
+    assert registry.async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_spol_a_loss_leaves") is None
+
+
+async def test_flats_without_a_start_reading_are_filled_from_their_shared_meter(hass: HomeAssistant):
+    start = dt_util.now().date() - timedelta(days=6)
+    entry = _entry(HOUSE, main_source="manual", billing_start=start.isoformat(), billing_months=12)
+    await _setup(hass, entry)
+    keys = (MAIN_METER, "spol_a", "byt1", "byt2", "spol_b", "byt3", "byt4")
+    rounds = (
+        # Před začátkem období: byt 2 má starý vodoměr bez stavu, byty 3 a 4 odečet nemají.
+        (7, (950000, 30000, 10000, None, 18000, None, None)),
+        # Nový vodoměr v bytě 2, první odečty bytů 3 a 4.
+        (3, (951000, 30500, 10200, 50, 18400, 1150, 2300)),
+        (1, (951500, 30800, 10350, 190, 18600, 1250, 2400)),
+    )
+    for days, values in rounds:
+        for key, value in zip(keys, values):
+            if value is not None:
+                await _record(hass, _number(hass, entry, key), value, _local(days, 12))
+    leaves = hass.states.get(er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, f"{entry.entry_id}_{MAIN_METER}_billing_loss_leaves"))
+    # Začátek období půl dne po prvním kole: hlavní 950 125 → 1 375 l.
+    # Byt 1: 325 l; byt 2: (437,5 − 175) + 140 = 402,5 l (doplněk ve společném A);
+    # byty 3 + 4 dohromady: 350 ze společného B do prvního odečtu + 100 + 100 = 550 l.
+    assert leaves.attributes["hlavni_l"] == 1375
+    assert leaves.attributes["podruzne_l"] == pytest.approx(1277.5, abs=1)
+    assert float(leaves.state) == pytest.approx(97.5, abs=1)
+    assert leaves.attributes["od_text"] == ""          # od začátku období, ne od prvního kola
+
+
+async def test_load_button_offers_only_what_it_would_load(hass: HomeAssistant):
+    entry = _entry(HOUSE[:3], main_source="manual")
+    await _setup(hass, entry)
+    manager = entry.runtime_data.submeters
+    data = entry.runtime_data.data
+    portal_at = _local(1, 12)
+    data.reading_m3 = 951.2
+    data.last_reading = portal_at.replace(tzinfo=None)
+    # Ruční odečet 20 minut před daty z portálu: převzetí by tlačítko odmítlo, nic se nenabízí.
+    await _record(hass, _number(hass, entry, MAIN_METER), 951100, _local(1, 11, 40))
+    assert manager.portal_is_newer is False
+    with pytest.raises(ServiceValidationError):
+        await manager.async_adopt_portal()
+    # Starší ruční odečet: nabízí se, po převzetí už ne.
+    await hass.services.async_call(
+        DOMAIN, "delete_reading", {"entity_id": _number(hass, entry, MAIN_METER),
+                                   "time": _local(1, 11, 40)}, blocking=True)
+    await _record(hass, _number(hass, entry, MAIN_METER), 951000, _local(2, 12))
+    assert manager.portal_is_newer is True
+    await manager.async_adopt_portal()
+    assert manager.portal_is_newer is False
+
+
+async def test_load_button_offers_nothing_when_the_portal_is_used_automatically(hass: HomeAssistant):
+    entry = _entry(HOUSE[:3])
+    await _setup(hass, entry)
+    data = entry.runtime_data.data
+    data.reading_m3 = 951.2
+    data.last_reading = _local(1, 12).replace(tzinfo=None)
+    assert entry.runtime_data.submeters.portal_is_newer is False
+
+
+async def test_flat_under_the_main_meter_is_filled_from_manual_main_readings(hass: HomeAssistant):
+    start = dt_util.now().date() - timedelta(days=4)
+    entry = _entry(
+        (_sub("byt1", "Byt 1"), _sub("byt2", "Byt 2")),
+        main_source="manual", billing_start=start.isoformat(), billing_months=12,
+    )
+    await _setup(hass, entry)
+    for key, value in ((MAIN_METER, 950000), ("byt1", 10000)):
+        await _record(hass, _number(hass, entry, key), value, _local(6, 12))
+    for key, value in ((MAIN_METER, 950900), ("byt1", 10400), ("byt2", 50)):
+        await _record(hass, _number(hass, entry, key), value, _local(2, 12))
+    for key, value in ((MAIN_METER, 951100), ("byt1", 10500), ("byt2", 120)):
+        await _record(hass, _number(hass, entry, key), value, _local(1, 12))
+    usage = _billing(hass, entry, "byt2")
+    # Začátek období 1,5 dne po prvním kole (ze 4 dnů): hlavní do výměny +562,5, byt 1 +250
+    # → byt 2 dopočteno 312,5 l, dál 70 l.
+    assert usage.attributes["dopocteno_l"] == 312
+    assert float(usage.state) == pytest.approx(0.3825, abs=0.001)    # m³
+
+
+async def test_comparison_with_flats_disappears_when_no_meter_sits_between(hass: HomeAssistant):
+    entry = _entry(HOUSE[:3])
+    await _setup(hass, entry)
+    registry = er.async_get(hass)
+    unique = f"{entry.entry_id}_{MAIN_METER}_loss_leaves"
+    assert registry.async_get_entity_id("sensor", DOMAIN, unique) is not None
+    # Bez bytů pod společným je společný sám koncový: srovnání by jen opakovalo ztrátu.
+    for sid in ("byt1", "byt2"):
+        assert hass.config_entries.async_remove_subentry(entry, sid)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert registry.async_get_entity_id("sensor", DOMAIN, unique) is None
 
 
 async def test_billing_sensors_only_with_a_start_date(hass: HomeAssistant):

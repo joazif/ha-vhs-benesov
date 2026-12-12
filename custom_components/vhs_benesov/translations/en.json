@@ -40,19 +40,18 @@
         "data": {
           "compare_months": "Months to compare with last year",
           "units": "Volume units",
-          "main_source": "Main meter in the balance",
+          "main_source": "Main meter state for calculations",
           "reading_units": "Reading unit",
           "billing_start": "Billing period start, optional",
-          "billing_months": "Billing period",
+          "billing_months": "How often the invoice comes",
           "price": "Water price, optional"
         },
         "data_description": {
           "compare_months": "The last complete months against the same months last year (Vs last year sensor).",
           "units": "For the meter reading, consumption and losses. Can be changed per entity in its settings.",
-          "main_source": "Portal: remote reading, 8–25 h late, so the loss is a range. Manual: only readings entered for the main meter. A manual reading in a round always wins.",
+          "main_source": "What the billing period usage and cost are based on. VHS portal: latest portal data automatically (arrives 8–25 hours late). Manual and button: only manual readings of the main meter and data taken over with the Load portal data button. A manual reading always wins. Losses are always computed at the time of the last sub-meter reading.",
           "reading_units": "For New reading and the Meter reading sensors. m³ as on the dial, with a decimal point: 4473.925. Consumption and losses follow Volume units.",
           "billing_start": "Date of the last reading on the invoice. Later periods follow automatically. Without a date no period is tracked.",
-          "billing_months": "How often VHS bills.",
           "price": "Water and sewage per m³ incl. VAT, from the VHS price list. Sensors then also show the amount in CZK."
         }
       }
@@ -112,10 +111,10 @@
         "name": "Last reading time"
       },
       "main_reading": {
-        "name": "Manual reading – value"
+        "name": "State for calculations"
       },
       "main_last_reading_time": {
-        "name": "Manual reading – time"
+        "name": "State for calculations – time"
       },
       "round_reading": {
         "name": "Reading in the last round"
@@ -125,6 +124,12 @@
       },
       "billing_loss": {
         "name": "Loss – billing period"
+      },
+      "loss_leaves": {
+        "name": "Loss against end meters"
+      },
+      "billing_loss_leaves": {
+        "name": "Loss against end meters – billing period"
       }
     },
     "button": {
@@ -139,6 +144,9 @@
       },
       "main_commit_reading": {
         "name": "Save manual reading"
+      },
+      "adopt_portal": {
+        "name": "Load portal data"
       }
     },
     "number": {
@@ -182,8 +190,8 @@
     },
     "main_source": {
       "options": {
-        "portal": "VHS portal",
-        "manual": "Manual"
+        "portal": "VHS portal – automatic",
+        "manual": "Manual and Load data button"
       }
     },
     "source": {
@@ -285,6 +293,12 @@
     },
     "reading_jump": {
       "message": "The reading is {jump} m³ higher than the previous one. Is the decimal point missing? If it is right, delete the previous reading first."
+    },
+    "no_portal_data": {
+      "message": "The portal has no meter state to load yet. Try Refresh first."
+    },
+    "manual_is_newer": {
+      "message": "A manual reading is as recent as or newer than the portal data, it takes precedence."
     }
   },
   "services": {

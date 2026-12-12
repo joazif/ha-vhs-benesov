@@ -138,3 +138,17 @@ def test_interpolate_is_linear_within_bounds():
     value = interpolate(start + timedelta(hours=4), start, 953.627, start + timedelta(hours=6), 953.754)
     assert value.low == 953.627 and value.high == 953.754
     assert value.est == pytest.approx(953.627 + 0.127 * 4 / 6)
+
+
+def test_last_round_where_the_whole_group_has_a_value_is_kept_even_without_a_period():
+    rounds = group_rounds(
+        {
+            "spol_a": [_r(0, 43.611), _r(0, 45.205, days=3)],
+            "byt1": [_r(1, 20.098)],                 # v druhém kole chybí
+        }
+    )
+    result = balance(rounds, "spol_a", ["byt1"])
+    assert result.periods == []
+    common, value = result.last_complete
+    assert common.at == T0 + timedelta(minutes=1)
+    assert value == Value.exact(43.611)

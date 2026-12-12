@@ -4,6 +4,30 @@
 
 ### Přidáno
 - Náhled schématu vodoměrů s vymyšlenými čísly v README.
+- Tlačítko **Nahrát data z portálu**: převezme poslední stav z portálu jako stav hlavního
+  vodoměru pro výpočty. Volba zdroje hlavního vodoměru **Ručně a tlačítkem Nahrát data**
+  bere do spotřeby za období a Kč jen ruční odečty a takhle převzatá data. Tlačítko ukáže,
+  když má portál novější stav (ikona, atribut `popis`).
+- Senzory **Ztráta proti koncovým vodoměrům** a **Ztráta proti koncovým – fakturační
+  období** u vodoměru, pod kterým jsou společné vodoměry: hlavní proti součtu bytů.
+  Bytům bez stavu na začátku období se chybějící úsek dopočte ze společného vodoměru,
+  když chybí víc bytům pod jedním společným, dopočte se jejich součet.
+- Atributy `nerozuctovano_l`, `nerozuctovano_kc` a `nerozuctovano` u spotřeby hlavního
+  vodoměru za období: kolik z faktury zatím není v cenách bytů.
+- Atributy ztrát `cas_porovnani`, `hlavni_l`, `interpolovano` a `interpolovano_z` (z jakých
+  bodů portálu se stav hlavního odhadl), u senzorů stavu `cas_stavu`, `zdroj_text` a `popis`.
+
+### Změněno
+- **Ztráta za fakturační období** se počítá k času posledního kola, ve kterém mají hodnotu
+  nadřazený i všechny jeho podružné. Dřív se hlavní vodoměr z novějších dat portálu porovnával
+  se staršími odečty podružných a vycházela falešná ztráta.
+- Voda od celého m³ do začátku období (`posunuty_zacatek_l`) se do ztráty nepočítá, zůstává
+  jen jako informace; atribut `ztrata_v_obdobi_l` odpadl.
+- Ve volbě **Ručně** se stav hlavního v kole bez jeho odečtu odhadne z portálu (označeně).
+- *Ruční odečet – stav / čas* hlavního vodoměru se jmenují **Stav pro výpočty**, *Stav
+  v posledním kole* **Stav při posledním odečtu podružných** (ID entit zůstávají).
+- Přepsané české texty v nastavení, nápovědách, chybách a upozorněních (srozumitelnější,
+  jednotné tykání).
 
 ## 0.2.0
 
