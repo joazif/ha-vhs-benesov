@@ -1,6 +1,6 @@
 # Změny
 
-## Nevydáno
+## 0.2.2
 
 - *Stav pro výpočty* hlavního vodoměru při volbě Portál automaticky ukazuje stav,
   ze kterého se opravdu počítá (poslední data z portálu, nebo novější ruční odečet), ne
