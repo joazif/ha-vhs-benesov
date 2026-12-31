@@ -389,6 +389,20 @@ class SubmeterManager:
         items = self.readings.get(key)
         return items[-1] if items else None
 
+    def calculation_reading(self, key: str) -> Reading | None:
+        """Stav, ze kterého se počítá spotřeba za období (senzor Stav pro výpočty).
+
+        U hlavního při zdroji Portál poslední data z portálu, nebo ruční odečet, když je
+        novější (stejně jako ve výpočtu). Jinak poslední uložený odečet.
+        """
+        own = self.last_reading(key)
+        if key != MAIN_METER or not self.main_from_portal:
+            return own
+        portal = self.portal_reading()
+        if portal is None or (own is not None and own.at > portal.at):
+            return own
+        return portal
+
     def _insert(self, key: str, reading: Reading) -> None:
         """Přidat odečet; blízký odečet téhož vodoměru nahradí (oprava překlepu).
 

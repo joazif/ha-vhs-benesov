@@ -1,5 +1,15 @@
 # Změny
 
+## Nevydáno
+
+- *Stav pro výpočty* hlavního vodoměru při volbě Portál automaticky ukazuje stav,
+  ze kterého se opravdu počítá (poslední data z portálu, nebo novější ruční odečet), ne
+  poslední uložený odečet.
+- Tlačítko *Nahrát data z portálu* je při volbě Portál automaticky vypnuté a na
+  stránce zařízení se neukazuje; při volbě Jen ruční odečty se zase zapne.
+- Volby zdroje hlavního vodoměru přejmenované na *Portál automaticky* a *Jen ruční
+  odečty*, popisek je kratší a po řádcích.
+
 ## 0.2.1
 
 ### Přidáno

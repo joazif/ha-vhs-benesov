@@ -460,31 +460,40 @@ elements:
     left: 38.4%
     top: 25.66%
     transform: translate(0, -50%)
-- type: state-icon
-  entity: button.12345_xx_0000001_nahrat_data_z_portalu
-  title: Nahrát data z portálu do výpočtů
-  tap_action:
-    action: perform-action
-    perform_action: button.press
-    target:
-      entity_id: button.12345_xx_0000001_nahrat_data_z_portalu
-  style:
-    left: 87.5%
-    top: 20.7%
-    color: '#8fa3b5'
-    --mdc-icon-size: clamp(12.4px, 2vw, 26px)
-- type: state-label
-  entity: button.12345_xx_0000001_nahrat_data_z_portalu
-  attribute: popis
-  tap_action:
-    action: more-info
-  style:
-    white-space: nowrap
-    font-weight: '500'
-    color: '#e6c57a'
-    font-size: clamp(5.6px, 0.9vw, 12px)
-    left: 77%
-    top: 22.1%
+- type: conditional
+  # Tlačítko je při volbě Portál automaticky vypnuté, pak se nic neukazuje.
+  conditions:
+  - condition: state
+    entity: button.12345_xx_0000001_nahrat_data_z_portalu
+    state_not:
+    - unavailable
+    - unknown
+  elements:
+  - type: state-icon
+    entity: button.12345_xx_0000001_nahrat_data_z_portalu
+    title: Nahrát data z portálu do výpočtů
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.12345_xx_0000001_nahrat_data_z_portalu
+    style:
+      left: 87.5%
+      top: 20.7%
+      color: '#8fa3b5'
+      --mdc-icon-size: clamp(12.4px, 2vw, 26px)
+  - type: state-label
+    entity: button.12345_xx_0000001_nahrat_data_z_portalu
+    attribute: popis
+    tap_action:
+      action: more-info
+    style:
+      white-space: nowrap
+      font-weight: '500'
+      color: '#e6c57a'
+      font-size: clamp(5.6px, 0.9vw, 12px)
+      left: 77%
+      top: 22.1%
 - type: state-label
   entity: sensor.12345_xx_0000001_ztrata_proti_koncovym_fakturacni_obdobi
   attribute: procent_text

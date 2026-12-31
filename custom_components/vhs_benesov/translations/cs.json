@@ -49,7 +49,7 @@
         "data_description": {
           "compare_months": "Kolik posledních celých měsíců porovná senzor Proti loňsku se stejnými měsíci loni.",
           "units": "V čem ukazovat stav vodoměru, spotřebu a ztráty. U každé entity se dá jednotka změnit i zvlášť.",
-          "main_source": "Z čeho se počítá spotřeba za fakturační období a Kč. Portál VHS: poslední data z portálu automaticky (chodí se zpožděním 8–25 hodin). Ručně a tlačítkem: jen ruční odečty hlavního vodoměru a data převzatá tlačítkem Nahrát data z portálu. Ruční odečet má vždy přednost. Ztráty se v obou případech počítají k času posledního odečtu podružných.",
+          "main_source": "**Portál automaticky:** čísla se aktualizují sama z portálu.  \n**Jen ruční odečty:** čísla se změní, až zapíšeš odečet nebo stiskneš Nahrát data z portálu.  \nRuční odečet můžeš zapsat vždy.",
           "reading_units": "V čem zadáváš odečty a v čem je ukazují senzory Stav vodoměru. V m³ se píše číslo jako na číselníku, s desetinnou čárkou, např. 4473,925. Spotřebu a ztráty řídí volba Jednotky objemu.",
           "billing_start": "Datum odečtu z poslední faktury. Další období se dopočítají sama. Bez data se fakturační období nesleduje.",
           "price": "Vodné a stočné za 1 m³ včetně DPH podle ceníku VHS. Senzory pak ukážou i částku v Kč."
@@ -190,8 +190,8 @@
     },
     "main_source": {
       "options": {
-        "portal": "Portál VHS – automaticky",
-        "manual": "Ručně a tlačítkem Nahrát data"
+        "portal": "Portál automaticky",
+        "manual": "Jen ruční odečty"
       }
     },
     "source": {
@@ -299,6 +299,9 @@
     },
     "manual_is_newer": {
       "message": "Ruční odečet je stejně starý nebo novější než data z portálu, platí ten."
+    },
+    "adopt_in_portal_mode": {
+      "message": "Při volbě Portál automaticky se data z portálu berou sama, není co nahrát."
     }
   },
   "services": {

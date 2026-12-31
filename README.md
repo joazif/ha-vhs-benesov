@@ -268,11 +268,13 @@ a je to odhad s rozsahem `rozsah_l` (`interpolovano: true`). Ztráty ve větvíc
 bytům) jsou přesné hned.
 
 Volba **Stav hlavního vodoměru pro výpočty** určuje, z čeho se počítá spotřeba za fakturační
-období a Kč:
+období a Kč. V obou režimech jde zapsat ruční odečet hlavního vodoměru a novější ruční odečet má vždy
+přednost. Rozdíl je jen v datech z portálu:
 
-- **Portál VHS – automaticky** (výchozí): poslední data z portálu, nebo ruční odečet, když je
-  novější.
-- **Ručně a tlačítkem Nahrát data:** jen ruční odečty hlavního vodoměru a stav převzatý
+- **Portál automaticky** (výchozí): poslední data z portálu, nebo ruční odečet,
+  když je novější. Ten stav ukazuje i *Stav pro výpočty*. Tlačítko *Nahrát data z portálu*
+  je vypnuté (není co nahrávat).
+- **Jen ruční odečty:** jen ruční odečty hlavního vodoměru a stav převzatý
   tlačítkem **Nahrát data z portálu** (číselník a čas posledního odečtu na portálu). Bez
   stisku se data z portálu do výpočtů nedostanou, *Aktualizovat* je jen stáhne. Platí
   novější z obou; ruční odečet stejně starý nebo novější převzetí odmítne. Tlačítko má

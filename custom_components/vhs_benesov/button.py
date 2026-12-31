@@ -6,10 +6,13 @@ from typing import Any
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import VhsBenesovConfigEntry
+from .const import DOMAIN
 from .coordinator import VhsBenesovCoordinator
 from .entity import MeterEntity, VhsBenesovEntity, add_meter_entities
 from .submeters import Meter, SubmeterManager
@@ -23,6 +26,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Tlačítka aktualizace a zápisu odečtu u každého vodoměru."""
+    _sync_adopt_visibility(hass, entry)
     async_add_entities(
         [
             RefreshButton(entry.runtime_data, entry.entry_id),
@@ -31,6 +35,28 @@ async def async_setup_entry(
         ]
     )
     add_meter_entities(entry, async_add_entities, lambda *args: [CommitReadingButton(*args)])
+
+
+def _sync_adopt_visibility(hass: HomeAssistant, entry: VhsBenesovConfigEntry) -> None:
+    """Tlačítko Nahrát data z portálu vypnout při zdroji Portál (data se tam berou sama).
+
+    Skrytou entitu HA na stránce zařízení dál ukazuje, vypnutou ne. Mění jen vypnutí
+    nastavené integrací; když ho uživatel vypnul sám, platí to. Změna zdroje integraci
+    znovu načte, takže stačí kontrola při startu (před přidáním entit).
+    """
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("button", DOMAIN, f"{entry.entry_id}_adopt_portal")
+    if entity_id is None:
+        return
+    entity = registry.async_get(entity_id)
+    off = entry.runtime_data.submeters.main_from_portal
+    if off and entity.disabled_by is None:
+        registry.async_update_entity(entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    elif not off and entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+        registry.async_update_entity(entity_id, disabled_by=None)
+    # Skrytí z předchozí verze vrátit.
+    if entity.hidden_by is er.RegistryEntryHider.INTEGRATION:
+        registry.async_update_entity(entity_id, hidden_by=None)
 
 
 class RefreshButton(VhsBenesovEntity, ButtonEntity):
@@ -84,6 +110,8 @@ class AdoptPortalButton(VhsBenesovEntity, ButtonEntity):
     def __init__(self, coordinator: VhsBenesovCoordinator, entry_id: str) -> None:
         super().__init__(coordinator, entry_id)
         self._attr_unique_id = f"{entry_id}_adopt_portal"
+        # Při prvním přidání; později vypnutí řídí _sync_adopt_visibility.
+        self._attr_entity_registry_enabled_default = not coordinator.submeters.main_from_portal
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -106,6 +134,10 @@ class AdoptPortalButton(VhsBenesovEntity, ButtonEntity):
         return {"nova_data": newer, "popis": "nová data k nahrání" if newer else ""}
 
     async def async_press(self) -> None:
+        if self.coordinator.submeters.main_from_portal:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="adopt_in_portal_mode"
+            )
         await self.coordinator.submeters.async_adopt_portal()
 
 

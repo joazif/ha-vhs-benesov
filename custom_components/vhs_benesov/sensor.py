@@ -883,12 +883,12 @@ class MeterReadingSensor(MeterEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        reading = self._manager.last_reading(self._key)
+        reading = self._manager.calculation_reading(self._key)
         return round(reading.value * 1000, 3) if reading else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        reading = self._manager.last_reading(self._key)
+        reading = self._manager.calculation_reading(self._key)
         meter = self._manager.meters[self._key]
         attrs: dict[str, Any] = {"pocet_odectu": len(self._manager.readings.get(self._key, []))}
         if reading is not None:
@@ -926,7 +926,7 @@ class LastReadingTimeSensor(MeterEntity, SensorEntity):
 
     @property
     def native_value(self) -> datetime | None:
-        reading = self._manager.last_reading(self._key)
+        reading = self._manager.calculation_reading(self._key)
         return reading.at if reading else None
 
 

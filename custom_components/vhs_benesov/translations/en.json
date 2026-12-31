@@ -49,7 +49,7 @@
         "data_description": {
           "compare_months": "The last complete months against the same months last year (Vs last year sensor).",
           "units": "For the meter reading, consumption and losses. Can be changed per entity in its settings.",
-          "main_source": "What the billing period usage and cost are based on. VHS portal: latest portal data automatically (arrives 8–25 hours late). Manual and button: only manual readings of the main meter and data taken over with the Load portal data button. A manual reading always wins. Losses are always computed at the time of the last sub-meter reading.",
+          "main_source": "**Portal automatically:** numbers update on their own from the portal.  \n**Manual readings only:** numbers change when you enter a reading or press Load portal data.  \nYou can always enter a manual reading.",
           "reading_units": "For New reading and the Meter reading sensors. m³ as on the dial, with a decimal point: 4473.925. Consumption and losses follow Volume units.",
           "billing_start": "Date of the last reading on the invoice. Later periods follow automatically. Without a date no period is tracked.",
           "price": "Water and sewage per m³ incl. VAT, from the VHS price list. Sensors then also show the amount in CZK."
@@ -190,8 +190,8 @@
     },
     "main_source": {
       "options": {
-        "portal": "VHS portal – automatic",
-        "manual": "Manual and Load data button"
+        "portal": "Portal automatically",
+        "manual": "Manual readings only"
       }
     },
     "source": {
@@ -299,6 +299,9 @@
     },
     "manual_is_newer": {
       "message": "A manual reading is as recent as or newer than the portal data, it takes precedence."
+    },
+    "adopt_in_portal_mode": {
+      "message": "With Portal automatically, portal data is used automatically; there is nothing to load."
     }
   },
   "services": {

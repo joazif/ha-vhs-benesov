@@ -1032,7 +1032,52 @@ async def test_load_button_offers_nothing_when_the_portal_is_used_automatically(
     data = entry.runtime_data.data
     data.reading_m3 = 951.2
     data.last_reading = _local(1, 12).replace(tzinfo=None)
-    assert entry.runtime_data.submeters.portal_is_newer is False
+    manager = entry.runtime_data.submeters
+    assert manager.portal_is_newer is False
+    # Tlačítko je vypnuté (na stránce zařízení se neukazuje) a nic nepřevezme.
+    registry = er.async_get(hass)
+    button = registry.async_get_entity_id("button", DOMAIN, f"{entry.entry_id}_adopt_portal")
+    assert registry.async_get(button).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(button) is None
+    assert manager.readings.get(MAIN_METER, []) == []
+
+    # Stav pro výpočty ukazuje data z portálu, ze kterých se počítá.
+    await _record(hass, _number(hass, entry, MAIN_METER), 951000, _local(2, 12))
+    state = _reading(hass, entry, MAIN_METER)
+    assert float(state.state) == pytest.approx(951200)
+    assert state.attributes["zdroj_text"] == "z portálu"
+    when = _local(1, 12)
+    assert state.attributes["popis"] == f"z portálu {when.day}. {when.month}. 12:00"
+    # Novější ruční odečet má přednost.
+    await _record(hass, _number(hass, entry, MAIN_METER), 951300, dt_util.now() - timedelta(minutes=1))
+    state = _reading(hass, entry, MAIN_METER)
+    assert float(state.state) == pytest.approx(951300)
+    assert state.attributes["zdroj_text"] == "ruční odečet"
+
+
+async def test_load_button_is_shown_again_in_manual_mode(hass: HomeAssistant):
+    entry = _entry(HOUSE[:3])
+    await _setup(hass, entry)
+    registry = er.async_get(hass)
+    button = registry.async_get_entity_id("button", DOMAIN, f"{entry.entry_id}_adopt_portal")
+    assert registry.async_get(button).disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_MAIN_SOURCE: "manual"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert registry.async_get(button).disabled_by is None
+    assert hass.states.get(button) is not None
+    # Vypnutí uživatelem integrace nepřepíše.
+    registry.async_update_entity(button, disabled_by=er.RegistryEntryDisabler.USER)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_MAIN_SOURCE: "portal"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, CONF_MAIN_SOURCE: "manual"}
+    )
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert registry.async_get(button).disabled_by is er.RegistryEntryDisabler.USER
 
 
 async def test_flat_under_the_main_meter_is_filled_from_manual_main_readings(hass: HomeAssistant):
